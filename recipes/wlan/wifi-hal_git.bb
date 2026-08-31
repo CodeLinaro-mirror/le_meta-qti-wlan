@@ -18,6 +18,8 @@ CXXFLAGS += " -std=gnu++17 -include bits/stdc++.h"
 
 CPPFLAGS:append:ar-sg1 = " -I ${WORKSPACE}/external/wpa_supplicant_8/src/ \
                            -I ${WORKSPACE}/external/wpa_supplicant_8/src/utils"
+CPPFLAGS:append:seraph = " -I ${WORKSPACE}/external/wpa_supplicant_8/src/ \
+                           -I ${WORKSPACE}/external/wpa_supplicant_8/src/utils"
 DEPENDS = "diag libcutils glib-2.0 cld80211-lib"
 
 # Machine-specific changes for ar-sg1
@@ -27,6 +29,18 @@ DEPENDS:append:ar-sg1 += "wpa-supplicant-qcacld"
 RDEPENDS:${PN}:append:ar-sg1 += "wpa-supplicant-qcacld-libpasn"
 
 EXTRA_OEMAKE:append:ar-sg1 = " \
+    CFLAGS='${CFLAGS} -include stdint.h' \
+    CXXFLAGS='${CXXFLAGS} -include bsd/stdlib.h -include bsd/string.h' \
+    LDFLAGS='${LDFLAGS} -lbsd -lcutils -lcld80211 -lssl -lcrypto' \
+			     "
+
+# Machine-specific changes for seraph
+DEPENDS:append:seraph = " libbsd openssl"
+
+DEPENDS:append:seraph = " wpa-supplicant-qcacld "
+RDEPENDS:${PN}:append:seraph = " wpa-supplicant-qcacld-libpasn "
+
+EXTRA_OEMAKE:append:seraph = " \
     CFLAGS='${CFLAGS} -include stdint.h' \
     CXXFLAGS='${CXXFLAGS} -include bsd/stdlib.h -include bsd/string.h' \
     LDFLAGS='${LDFLAGS} -lbsd -lcutils -lcld80211 -lssl -lcrypto' \

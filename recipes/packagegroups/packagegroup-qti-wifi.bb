@@ -40,6 +40,7 @@ RDEPENDS:packagegroup-qti-wifi:append:seraph = "tcpdump rfkill dnsmasq dhcpcd ip
 RDEPENDS:packagegroup-qti-wifi:append:vienna = "wifi-hal"
 RDEPENDS:packagegroup-qti-wifi:append:ar-sg1 = " wifi-hal "
 RDEPENDS:packagegroup-qti-wifi:append:qcm4325-mtp = "rfkill iperf2 iperf3"
+RDEPENDS:packagegroup-qti-wifi:append:seraph = " wifi-hal "
 
 RDEPENDS:packagegroup-qti-wifi = " \
         ${QCACLD32_LL} \
