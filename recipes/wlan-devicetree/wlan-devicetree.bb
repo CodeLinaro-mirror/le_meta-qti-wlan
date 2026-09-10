@@ -25,6 +25,8 @@ EXTRA_OEMAKE += "TARGET_SUPPORT=${BASEMACHINE}"
 KERNEL_CC = "${STAGING_BINDIR_NATIVE}/clang/bin/clang -target ${TARGET_ARCH}${TARGET_VENDOR}-${TARGET_OS}"
 KERNEL_KIT = "${@'${KERNEL_PREBUILT_PATH}' if d.getVar('MACHINE_USES_KERNEL_PREBUILTS') == 'True' else '${STAGING_KERNEL_BUILDDIR}'}"
 
+do_configure[noexec] = "1"
+
 do_compile[depends]   += "virtual/kernel:do_shared_workdir"
 do_compile[cleandirs] += "${WORKDIR}/out/${KERNEL_DEFCONFIG}"
 do_compile[lockfiles] = "${TMPDIR}/build_modules.lock"
