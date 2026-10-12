@@ -33,7 +33,6 @@ SRC_URI:append:qcm4325-mtp+= "file://neo/wlan_daemon.service"
 SRC_URI:append:qcm4325-mtp+= "file://neo/wlan-conf_systemd_tmpfiles.conf"
 
 SRC_URI:append:seraph+= "file://seraph/dhcpcd.service"
-SRC_URI:append:seraph+= "file://seraph/wlan_daemon.service"
 SRC_URI:append:seraph+= "file://seraph/wpa_supplicant.service"
 SRC_URI:append:seraph+= "file://seraph/wlan-conf_systemd_tmpfiles.conf"
 SRC_URI:append:seraph+= "file://seraph/fi.w1.wpa_supplicant1.service"
@@ -253,8 +252,6 @@ do_install:append:seraph(){
                cp ${D}/etc/init.d/wlan ${D}/etc/initscripts/wlan
                install -d ${D}/etc/systemd/system/
                install -d ${D}/etc/systemd/system/multi-user.target.wants/
-               install -m 0644 ${WORKDIR}/seraph/wlan_daemon.service -D ${D}/etc/systemd/system/wlan_daemon.service
-               ln -sf /etc/systemd/system/wlan_daemon.service ${D}/etc/systemd/system/multi-user.target.wants/wlan_daemon.service
                install -m 0644 ${WORKDIR}/seraph/dhcpcd.service -D ${D}/etc/systemd/system/dhcpcd.service
                ln -sf /etc/systemd/system/dhcpcd.service ${D}/etc/systemd/system/multi-user.target.wants/dhcpcd.service
                install -m 0644 ${WORKDIR}/seraph/wpa_supplicant.service -D ${D}/etc/systemd/system/wpa_supplicant.service
