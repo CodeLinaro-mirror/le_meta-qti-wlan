@@ -216,12 +216,28 @@ $(lspci 2>/dev/null | tr 'A-Z' 'a-z')"
     return 1
 }
 
+# wlanpwrmgr: restart around driver reload/unload
+stop_wlan_pwr_mgr() {
+    if [ -x /etc/initscripts/start_wlan_pwr_mgr_le ]; then
+        trace "+ start_wlan_pwr_mgr_le stop"
+        /etc/initscripts/start_wlan_pwr_mgr_le stop >/dev/null 2>&1
+    fi
+}
+
+start_wlan_pwr_mgr() {
+    if [ -x /etc/initscripts/start_wlan_pwr_mgr_le ]; then
+        trace "+ start_wlan_pwr_mgr_le start"
+        /etc/initscripts/start_wlan_pwr_mgr_le start >/dev/null 2>&1
+    fi
+}
+
 reload_driver_if_requested() {
     REQ="$1"  # y|n
     if [ "$REQ" = "y" ]; then
         info "Reloading WLAN driver: stopping wifi processes and reloading $WLAN_MODULE_NAME"
         safe_killall wpa_supplicant
         safe_killall hostapd
+        stop_wlan_pwr_mgr
 
         trace "+ rmmod $WLAN_MODULE_NAME"
         rmmod "$WLAN_MODULE_NAME" >/dev/null 2>&1 || true
@@ -244,6 +260,7 @@ unload_driver() {
     info "Unloading WLAN driver: stopping wifi processes and removing $WLAN_MODULE_NAME"
     safe_killall wpa_supplicant
     safe_killall hostapd
+    stop_wlan_pwr_mgr
     trace "+ rmmod $WLAN_MODULE_NAME"
     if rmmod "$WLAN_MODULE_NAME" >/dev/null 2>&1; then
         info "Successfully unloaded $WLAN_MODULE_NAME ($WLAN_CHIP_TYPE)"
@@ -2204,6 +2221,9 @@ fi
 # Reload driver if requested
 reload_driver_if_requested "$RELOAD_DRIVER"
 
+# (re)start wlanpwrmgr
+start_wlan_pwr_mgr
+
 # -------- Step 2: Show which interfaces are UP --------
 show_up_interfaces_table
 
@@ -2217,6 +2237,7 @@ if [ -n "$STOP_LIST" ] && [ -z "$SAP_LIST$STA_LIST" ]; then
           SAP3) stop_sap SAP3 ;;
           STA1) stop_sta STA1 "$STA1_IF" ;;
           STA2) stop_sta STA2 "$STA2_IF" ;;
+          PWRMGR) stop_wlan_pwr_mgr ;;
           *) warn "Unknown stop target: $item" ;;
         esac
     done
