@@ -105,6 +105,7 @@ ifeq ($(BOARD),echo)
 		    CONFIG_PCIE_QCOM_ECAM=y \
 		    CONFIG_PINCTRL_MSM_NO_EXT=y \
 		    CONFIG_QLI=y \
+		    CONFIG_CNSS2_DIRECT_CX=y \
 		    WLAN_PLATFORM_ROOT=$(PKG_BUILD_DIR) \
 		    CROSS_COMPILE=aarch64-openwrt-linux-musl- ARCH=arm64
 endif
