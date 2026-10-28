@@ -2,9 +2,9 @@
 # Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
 # SPDX-License-Identifier: BSD-3-Clause-Clear
 
-From 777badb88e5b36184e0ff6a55786368fc9f48fc5 Mon Sep 17 00:00:00 2001
+From 5a75957b03098017c7f7904b629edac981c01b64 Mon Sep 17 00:00:00 2001
 From: Xinyue Ling <xinyling@qti.qualcomm.com>
-Date: Mon, 12 Oct 2026 19:28:16 +0800
+Date: Wed, 28 Oct 2026 13:59:19 +0800
 Subject: [PATCH] sigma-dut: MAP support on yocto build
 
 Change-Id: I5f1d4116a0d14e194174ff9b1a68b32b523b0ecb
@@ -17,11 +17,11 @@ Signed-off-by: Xinyue Ling <xinyling@qti.qualcomm.com>
  dev.c       |   27 +-
  dpp.c       |   22 +-
  map.c       | 8332 +++++++++++++++++++++++++++++++++++++++++++++++++++
- sigma_dut.c |   14 +-
+ sigma_dut.c |   12 +-
  sigma_dut.h |   87 +-
  sta.c       |   43 +-
  utils.c     |  130 +-
- 11 files changed, 8730 insertions(+), 80 deletions(-)
+ 11 files changed, 8729 insertions(+), 79 deletions(-)
  create mode 100644 map.c
 
 diff --git a/Android.mk b/Android.mk
@@ -8868,25 +8868,23 @@ index 00000000..15bd2292
 +	sigma_dut_reg_cmd("dev_reconfig_1905", NULL, cmd_dev_1905_reconfig);
 +}
 diff --git a/sigma_dut.c b/sigma_dut.c
-index 11110abd..674e4350 100644
+index 027b0a72..a3a3d290 100644
 --- a/sigma_dut.c
 +++ b/sigma_dut.c
-@@ -44,7 +44,13 @@ int sigma_wmm_ac = 0;
+@@ -44,6 +44,12 @@ int sigma_wmm_ac = 0;
   */
  int sigma_periodic_data = 0;
  
--#if defined(ANDROID) || defined(LINUX_EMBEDDED)
 +/* For map.c
 + */
 +int num_radio = 0;
 +int num_mac_addr = 0;
 +char *sigma_wifi_macaddr[MAX_RADIO] = {};
 +
-+#ifdef ANDROID
- #include <android/log.h>
- 
  #ifdef ANDROID_WIFI_HAL
-@@ -885,6 +891,9 @@ static void set_defaults(struct sigma_dut *dut)
+ 
+ static void * wifi_hal_event_thread(void *ptr)
+@@ -886,6 +892,9 @@ static void set_defaults(struct sigma_dut *dut)
  	/* by default, enable writing of traffic stream stats */
  	dut->write_stats = 1;
  	dut->priv_cmd = "iwpriv";
@@ -8896,7 +8894,7 @@ index 11110abd..674e4350 100644
  	dut->sigma_tmpdir = SIGMA_TMPDIR;
  	dut->ap_ocvc = -1;
  	dut->user_config_ap_ocvc = -1;
-@@ -1365,7 +1374,8 @@ int main(int argc, char *argv[])
+@@ -1366,7 +1375,8 @@ int main(int argc, char *argv[])
  				"Interface should be provided for QNX/LINUX-WCN driver - check option M and S");
  	}
  
@@ -9081,7 +9079,7 @@ index ca876c6d..ce47c73f 100644
  /* uapsd_stream.c */
  void receive_uapsd(struct sigma_stream *s);
 diff --git a/sta.c b/sta.c
-index 8a52c386..e21f5592 100644
+index 1b914122..54b0c887 100644
 --- a/sta.c
 +++ b/sta.c
 @@ -8390,12 +8390,12 @@ cmd_sta_preset_testparameters(struct sigma_dut *dut, struct sigma_conn *conn,
@@ -9103,7 +9101,7 @@ index 8a52c386..e21f5592 100644
  }
  
  
-@@ -22154,7 +22154,7 @@ static enum sigma_cmd_result cmd_start_wps_registration(struct sigma_dut *dut,
+@@ -22156,7 +22156,7 @@ static enum sigma_cmd_result cmd_start_wps_registration(struct sigma_dut *dut,
  	const char *intf = get_param(cmd, "Interface");
  	const char *network_mode = get_param(cmd, "network_mode");
  	const char *config_method = get_param(cmd, "WPSConfigMethod");
@@ -9112,7 +9110,7 @@ index 8a52c386..e21f5592 100644
  	int res;
  	char buf[256];
  	const char *events[] = {
-@@ -22165,6 +22165,35 @@ static enum sigma_cmd_result cmd_start_wps_registration(struct sigma_dut *dut,
+@@ -22167,6 +22167,35 @@ static enum sigma_cmd_result cmd_start_wps_registration(struct sigma_dut *dut,
  		NULL
  	};
  	int id = 0;
