@@ -18,6 +18,11 @@
 #  - Configurable bring-up order via -bring_up_order
 #  - Country code selection via -country (default: US)
 #  - ACS completion wait: polls iw until channel is selected before table display
+#  - Health-monitor restart via -hm: re-launch already-configured SAP/STA ifaces
+#    from their saved /data configs (error if an iface was never brought up)
+#  - Role -> interface mapping read from the device's /etc/data/wlan_cfg.xml on every
+#    run (built-in defaults when the file or an entry is missing)
+#  - Status table lists only the roles named on the command line (all roles when none)
 #  - Debug mode via -d flag
 #
 # Version changelog:
@@ -29,8 +34,14 @@
 #  v6: Added OWE security mode for SAP and STA
 #  v7: Fixed 6G default channel (1->5, first PSC); added -country CLI param;
 #      ACS wait loop in sap_start() to ensure table shows channel/freq/width
+#  v8: Added -hm (health monitor) with -sap_interface_name / -sta_interface_name to
+#      restart previously brought-up interfaces from their saved configs; MLO
+#      hostapd configs are now named per interface (hostapd_<iface>_<band>_ml.conf)
+#  v9: Role -> interface mapping (STA1/STA2/SAP1/SAP2/SAP3) is read from the device's
+#      /etc/data/wlan_cfg.xml on every run (built-in defaults when the file or an entry
+#      is missing); the status table lists only the roles named on the command line
 #
-# Mappings (hardcoded):
+# Mappings (built-in defaults; overridden per role from /etc/data/wlan_cfg.xml):
 #   STA1=wlan0, STA2=wlan4
 #   SAP1=wlan1, SAP2=wlan2, SAP3=wlan3
 #
@@ -43,10 +54,12 @@
 # Config files (per-interface):
 #   hostapd:       /data/hostapd_<iface>.conf       (e.g., /data/hostapd_wlan1.conf)
 #   wpa_supplicant:/data/wpa_supplicant_<iface>.conf (e.g., /data/wpa_supplicant_wlan0.conf)
+#   hostapd (802.11be MLO): /data/hostapd_<iface>_<band>_ml.conf (two files per iface,
+#                           e.g., /data/hostapd_wlan1_5g_ml.conf + hostapd_wlan1_2g_ml.conf)
 # ============================================================
 
-SCRIPT_VERSION="7"
-SCRIPT_CHANGES="v7: Fixed 6G default channel (1->5, first PSC); added -country CLI param; ACS wait loop in sap_start() to ensure table shows channel/freq/width"
+SCRIPT_VERSION="9"
+SCRIPT_CHANGES="v9: Role -> interface mapping is now read from the device's /etc/data/wlan_cfg.xml on every run (built-in defaults as fallback); the status table lists only the roles named on the command line"
 
 # -------- Logging --------
 DEBUG=0   # set to 1 via -d flag; enables command traces and verbose daemon output
@@ -58,12 +71,136 @@ trace() { [ "$DEBUG" -eq 1 ] && echo "$*"; }   # debug-only command trace
 
 die() { err "$*"; exit 1; }
 
-# -------- Roles -> Interfaces (hardcoded) --------
+# -------- Roles -> Interfaces --------
+# Built-in defaults. load_if_map_from_cfg (called once after argument parsing) overrides
+# them per role with the mapping found in the device's wlan_cfg.xml, when present.
 STA1_IF="wlan0"
 STA2_IF="wlan4"
 SAP1_IF="wlan1"
 SAP2_IF="wlan2"
 SAP3_IF="wlan3"
+WLAN_CFG_XML="/etc/data/wlan_cfg.xml"
+
+# True (0) when two roles share one interface name in the candidate map (_cm_*); the
+# shared name is left in _hd_dup.
+if_map_has_dup() {
+    _hd_seen=" "
+    for _hd_n in "$_cm_sta1" "$_cm_sta2" "$_cm_sap1" "$_cm_sap2" "$_cm_sap3"; do
+        case "$_hd_seen" in
+          *" $_hd_n "*) _hd_dup="$_hd_n"; return 0 ;;
+        esac
+        _hd_seen="${_hd_seen}${_hd_n} "
+    done
+    return 1
+}
+
+# Parse wlan_cfg.xml into the candidate map (_cm_*, _cm_found). Returns 1, leaving every
+# built-in default untouched, when the file is unusable (the reason has already been logged).
+if_map_parse_xml() {
+    if [ ! -r "$WLAN_CFG_XML" ]; then
+        info "Interface map: built-in defaults ($WLAN_CFG_XML not readable) — STA1=$STA1_IF STA2=$STA2_IF SAP1=$SAP1_IF SAP2=$SAP2_IF SAP3=$SAP3_IF"
+        return 1
+    fi
+
+    # One "<ROLE> <index>" line per role found. Splitting on '<' makes each record one
+    # tag plus its text, so it does not matter how the XML is line-wrapped or indented.
+    _cfg_map=$(awk '
+        BEGIN { RS = "<" }
+        {
+            i = index($0, ">")
+            if (i == 0) next
+            tag = substr($0, 1, i - 1)
+            val = substr($0, i + 1)
+            gsub(/[[:space:]]/, "", val)
+            sub(/[[:space:]].*$/, "", tag)
+            if (tag == "PrimaryAP")   { sect = "SAP1"; next }
+            if (tag == "GuestAPCfg")  { sect = "SAP2"; next }
+            if (tag == "GuestAP2Cfg") { sect = "SAP3"; next }
+            if (tag == "/PrimaryAP" || tag == "/GuestAPCfg" || tag == "/GuestAP2Cfg") { sect = ""; next }
+            if (tag == "APIFIndex") {
+                if (sect != "" && val ~ /^[0-9]+$/) print sect, val + 0
+                next
+            }
+            if (tag == "StationModeCfg") { insta = 1; wan = ""; sidx = ""; next }
+            if (tag == "WanID")          { if (insta) wan = val; next }
+            if (tag == "STAIFIndex")     { if (insta) sidx = val; next }
+            if (tag == "/StationModeCfg") {
+                if (sidx ~ /^[0-9]+$/ && wan ~ /^[0-9]+$/) {
+                    if (wan + 0 == 0) print "STA1", sidx + 0
+                    if (wan + 0 == 1) print "STA2", sidx + 0
+                }
+                insta = 0
+            }
+        }' "$WLAN_CFG_XML" 2>/dev/null)
+
+    if [ -z "$_cfg_map" ]; then
+        warn "Interface map: no usable STA/SAP entry in $WLAN_CFG_XML — using built-in defaults (STA1=$STA1_IF STA2=$STA2_IF SAP1=$SAP1_IF SAP2=$SAP2_IF SAP3=$SAP3_IF)"
+        return 1
+    fi
+
+    _cm_sta1="$STA1_IF"; _cm_sta2="$STA2_IF"
+    _cm_sap1="$SAP1_IF"; _cm_sap2="$SAP2_IF"; _cm_sap3="$SAP3_IF"
+    _cm_found=" "
+    while IFS=' ' read -r _cm_role _cm_idx; do
+        case "$_cm_role" in
+          STA1) _cm_sta1="wlan${_cm_idx}" ;;
+          STA2) _cm_sta2="wlan${_cm_idx}" ;;
+          SAP1) _cm_sap1="wlan${_cm_idx}" ;;
+          SAP2) _cm_sap2="wlan${_cm_idx}" ;;
+          SAP3) _cm_sap3="wlan${_cm_idx}" ;;
+          *)    continue ;;
+        esac
+        _cm_found="${_cm_found}${_cm_role} "
+    done <<EOF
+$_cfg_map
+EOF
+    return 0
+}
+
+# Resolve the role -> interface map from wlan_cfg.xml (read on every run).
+#
+# Role -> interface index, as defined in wlan_cfg.xml (interface name = "wlan" + index):
+#   SAP1  <PrimaryAP>      <IFIndex><APIFIndex>
+#   SAP2  <GuestAPCfg>     <IFIndex><APIFIndex>
+#   SAP3  <GuestAP2Cfg>    <IFIndex><APIFIndex>
+#   STA1  <StationModeCfg> with <WanID>0  -> <IFIndex><STAIFIndex>
+#   STA2  <StationModeCfg> with <WanID>1  -> <IFIndex><STAIFIndex>
+# A role the file does not define keeps its built-in default. If the file is missing,
+# unreadable, has no usable entry, or would give one interface to two roles, ALL
+# built-in defaults are kept. Must run before anything uses the *_IF variables and with
+# the default IFS (i.e. before the bring-up loops, which set IFS=',').
+load_if_map_from_cfg() {
+    # On failure the built-in defaults stay in place and the reason has already been logged.
+    if_map_parse_xml || return 0
+
+    # Tag each role with where its interface name came from (file entry or built-in default)
+    _cm_desc=""
+    for _cm_r in STA1 STA2 SAP1 SAP2 SAP3; do
+        case "$_cm_r" in
+          STA1) _cm_v="$_cm_sta1" ;;
+          STA2) _cm_v="$_cm_sta2" ;;
+          SAP1) _cm_v="$_cm_sap1" ;;
+          SAP2) _cm_v="$_cm_sap2" ;;
+          SAP3) _cm_v="$_cm_sap3" ;;
+        esac
+        case "$_cm_found" in
+          *" $_cm_r "*) _cm_src="wlan_cfg.xml" ;;
+          *)            _cm_src="default" ;;
+        esac
+        _cm_desc="${_cm_desc}${_cm_desc:+ }${_cm_r}=${_cm_v}(${_cm_src})"
+    done
+
+    # Two roles must never share an interface.
+    if if_map_has_dup; then
+        warn "Interface map: $WLAN_CFG_XML assigns $_hd_dup to more than one role (STA1=$_cm_sta1 STA2=$_cm_sta2 SAP1=$_cm_sap1 SAP2=$_cm_sap2 SAP3=$_cm_sap3) — using built-in defaults instead"
+        return 0
+    fi
+
+    STA1_IF="$_cm_sta1"; STA2_IF="$_cm_sta2"
+    SAP1_IF="$_cm_sap1"; SAP2_IF="$_cm_sap2"; SAP3_IF="$_cm_sap3"
+    info "Interface map (read from $WLAN_CFG_XML): $_cm_desc"
+    return 0
+}
 
 # -------- Chip mapping (hardcoded) --------
 HSP="qca6490"
@@ -241,12 +378,15 @@ reload_driver_if_requested() {
 
         trace "+ rmmod $WLAN_MODULE_NAME"
         rmmod "$WLAN_MODULE_NAME" >/dev/null 2>&1 || true
+        info "Waiting ${SLEEP_RMMOD}s for kernel to release module..."
+        sleep "$SLEEP_RMMOD"
 
         trace "+ modprobe $WLAN_MODULE_NAME"
         if ! modprobe "$WLAN_MODULE_NAME" >/dev/null 2>&1; then
             die "modprobe $WLAN_MODULE_NAME failed after detection"
         fi
-        sleep 2
+        info "Waiting ${SLEEP_MODPROBE}s for driver to initialize..."
+        sleep "$SLEEP_MODPROBE"
     else
         info "Driver reload not requested (-reload_driver n)"
     fi
@@ -271,6 +411,17 @@ unload_driver() {
 }
 
 # -------- Visibility (Step 2): show interface status table --------
+# True (0) when ROLE was named on the command line (-SAP_interfaces / -STA_interfaces / -stop,
+# or resolved from -hm). When no role was named at all, every role counts, so a run that only
+# reloads the driver still lists everything that exists.
+role_requested() {
+    [ -z "$SAP_LIST$STA_LIST$STOP_LIST" ] && return 0
+    case ",$SAP_LIST,$STA_LIST,$STOP_LIST," in
+      *",$1,"*) return 0 ;;
+    esac
+    return 1
+}
+
 show_up_interfaces_table() {
     _wait_ip="${1:-}"   # pass "wait" to enable DHCP retry on final call
 
@@ -279,7 +430,9 @@ show_up_interfaces_table() {
         _ip_try=0
         while [ "$_ip_try" -lt 5 ]; do
             _all_have_ip=1
-            for _wif in "$STA1_IF" "$SAP1_IF" "$SAP2_IF" "$SAP3_IF" "$STA2_IF"; do
+            for _wr in "STA1:${STA1_IF}" "SAP1:${SAP1_IF}" "SAP2:${SAP2_IF}" "SAP3:${SAP3_IF}" "STA2:${STA2_IF}"; do
+                role_requested "${_wr%%:*}" || continue
+                _wif="${_wr#*:}"
                 iface_exists "$_wif" || continue
                 iface_is_up   "$_wif" || continue
                 _a=$(ifconfig "$_wif" 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p' | head -n1)
@@ -304,6 +457,7 @@ show_up_interfaces_table() {
         role=$(echo "$role_if" | cut -d: -f1)
         ifc=$(echo "$role_if"  | cut -d: -f2)
         mode=$(echo "$role_if" | cut -d: -f3)
+        role_requested "$role" || continue
         iface_exists "$ifc" || continue
         shown=1
 
@@ -369,6 +523,8 @@ ensure_ap_interface() {
         fi
     fi
     iface_up "$CHILD" || warn "Created $CHILD but failed to bring it UP"
+    info "Waiting ${SLEEP_IFACE}s for $CHILD interface to stabilize..."
+    sleep "$SLEEP_IFACE"
     return 0
 }
 
@@ -1270,6 +1426,9 @@ sap_start() {
     stop_sap "$SAP_NAME"
     info "$SAP_NAME: ensuring interface $IFACE exists"
     ensure_ap_interface "$IFACE" || { err "$SAP_NAME: failed to ensure $IFACE"; return 1; }
+    # Keep exactly one kind of saved hostapd config per iface (-hm relies on this):
+    # drop any MLO pair left over from an earlier 11be MLO bring-up on this iface.
+    rm -f "/data/hostapd_${IFACE}_"*"_ml.conf" 2>/dev/null
     info "$SAP_NAME: writing hostapd config: $CONF (band=$BAND_lc, bw=${BW_FINAL}MHz, ssid=$SSID, security=$SEC)"
     write_hostapd_conf "$BAND_lc" "$CONF" "$IFACE" "$SSID" "$COUNTRY" "$USE_ACS" "$CHANNEL" "$BW_HT_CAPAB" "$BW_SEG0" "$SEC" "$PASS" "$ELEVEN_BE_IN" "$BW_FINAL"
     # Start hostapd
@@ -1379,6 +1538,9 @@ sap_start_mlo() {
     info "$SAP_NAME: ensuring interface $IFACE exists"
     ensure_ap_interface "$IFACE" || { err "$SAP_NAME: failed to ensure $IFACE"; return 1; }
     info "$SAP_NAME: MLO bring-up — band1=$B1 band2=$B2 security=$SEC ssid=$SSID"
+    # Keep exactly one kind of saved hostapd config per iface (-hm relies on this):
+    # drop the single-link conf and any stale MLO pair before writing the new pair.
+    rm -f "/data/hostapd_${IFACE}.conf" "/data/hostapd_${IFACE}_"*"_ml.conf" 2>/dev/null
     _ml_slot=1
     while [ "$_ml_slot" -le 2 ]; do
         if [ "$_ml_slot" -eq 1 ]; then
@@ -1456,7 +1618,7 @@ sap_start_mlo() {
             fi
             ;;
         esac
-        _ml_conf="/data/hostapd_${_ml_band}_ml.conf"
+        _ml_conf="/data/hostapd_${IFACE}_${_ml_band}_ml.conf"
         if [ "$_ml_slot" -eq 1 ]; then CONF1="$_ml_conf"; else CONF2="$_ml_conf"; fi
         info "$SAP_NAME: writing MLO hostapd config: $_ml_conf (band=$_ml_band, bw=${_ml_bw}MHz, channel=${_ml_ch})"
         write_hostapd_conf "$_ml_band" "$_ml_conf" "$IFACE" "$SSID" "$COUNTRY" "$_ml_acs" "$_ml_ch" "$_ml_htcapab" "$_ml_seg0" "$SEC" "$PASS" "MLO" "$_ml_bw"
@@ -1968,6 +2130,362 @@ stop_sta() {
     fi
 }
 
+# -------- Health monitor (-hm): restart already-configured interfaces --------
+# NOTE: the main bring-up loops run with IFS=','. Everything below quotes its
+# expansions and calls info/warn/err with a single argument, so it is safe there.
+
+# Locate the saved hostapd config(s) for <iface>. Sets (no subshell, so callers see them):
+#   _HM_SAP_STATE  single | mlo | incomplete | none
+#   _HM_CONF1      single-link conf, or the HIGHER-frequency MLO conf (passed to hostapd first)
+#   _HM_CONF2      the lower-frequency MLO conf (MLO only)
+# Returns 0 for single/mlo, 1 otherwise. A single-link conf wins if both kinds exist
+# (bring-up removes the other kind, so that only happens with hand-placed files).
+hm_sap_conf_state() {
+    _hs_if="$1"
+    _HM_SAP_STATE="none"; _HM_CONF1=""; _HM_CONF2=""
+    if [ -f "/data/hostapd_${_hs_if}.conf" ]; then
+        _HM_SAP_STATE="single"
+        _HM_CONF1="/data/hostapd_${_hs_if}.conf"
+        return 0
+    fi
+    _hs_n=0
+    for _hs_b in 6g 5g 2g; do
+        _hs_f="/data/hostapd_${_hs_if}_${_hs_b}_ml.conf"
+        if [ -f "$_hs_f" ]; then
+            _hs_n=$((_hs_n + 1))
+            if [ -z "$_HM_CONF1" ]; then _HM_CONF1="$_hs_f"; else _HM_CONF2="$_hs_f"; fi
+        fi
+    done
+    if [ "$_hs_n" -eq 2 ]; then
+        _HM_SAP_STATE="mlo"
+        return 0
+    fi
+    if [ "$_hs_n" -ne 0 ]; then _HM_SAP_STATE="incomplete"; fi
+    return 1
+}
+
+# A restartable STA has a wpa_supplicant conf that actually holds a saved network
+# (a conf left by a failed first attempt has only ctrl_interface/update_config).
+hm_sta_conf_ok() {
+    [ -f "/data/wpa_supplicant_$1.conf" ] && grep -q 'network={' "/data/wpa_supplicant_$1.conf" 2>/dev/null
+}
+
+# Validate -hm / -sap_interface_name / -sta_interface_name, translate interface names
+# to roles (filling SAP_LIST / STA_LIST so the normal ordering + table logic is reused)
+# and pre-flight the saved configs. Runs before chip detection / driver reload, so on
+# any problem it exits 2 with nothing stopped, killed or reloaded.
+hm_validate() {
+    if [ "$HM_MODE" -ne 1 ]; then
+        if [ -n "$HM_SAP_IFS$HM_STA_IFS" ]; then
+            err "-sap_interface_name / -sta_interface_name are only valid together with -hm"
+            exit 2
+        fi
+        return 0
+    fi
+    if [ -n "$SAP_LIST$STA_LIST$STOP_LIST" ]; then
+        err "-hm cannot be combined with -SAP_interfaces, -STA_interfaces or -stop"
+        exit 2
+    fi
+    if [ "$UNLOAD_DRIVER" = "y" ]; then
+        err "-hm cannot be combined with -unload_driver y"
+        exit 2
+    fi
+    if [ -z "$HM_SAP_IFS$HM_STA_IFS" ]; then
+        err "-hm requires -sap_interface_name and/or -sta_interface_name"
+        exit 2
+    fi
+
+    _hm_errs=0
+    _hm_old_ifs="$IFS"
+
+    # Interface names -> roles (SAP: wlan1/2/3, STA: wlan0/wlan4; duplicates ignored)
+    IFS=','
+    for _hm_if in $HM_SAP_IFS; do
+        [ -z "$_hm_if" ] && continue
+        _hm_role=""
+        if   [ "$_hm_if" = "$SAP1_IF" ]; then _hm_role="SAP1"
+        elif [ "$_hm_if" = "$SAP2_IF" ]; then _hm_role="SAP2"
+        elif [ "$_hm_if" = "$SAP3_IF" ]; then _hm_role="SAP3"
+        fi
+        if [ -z "$_hm_role" ]; then
+            err "-sap_interface_name: '$_hm_if' is not a SAP interface (valid: $SAP1_IF,$SAP2_IF,$SAP3_IF)"
+            _hm_errs=$((_hm_errs + 1))
+            continue
+        fi
+        case ",$SAP_LIST," in *",$_hm_role,"*) continue ;; esac
+        SAP_LIST="${SAP_LIST}${SAP_LIST:+,}${_hm_role}"
+    done
+    for _hm_if in $HM_STA_IFS; do
+        [ -z "$_hm_if" ] && continue
+        _hm_role=""
+        if   [ "$_hm_if" = "$STA1_IF" ]; then _hm_role="STA1"
+        elif [ "$_hm_if" = "$STA2_IF" ]; then _hm_role="STA2"
+        fi
+        if [ -z "$_hm_role" ]; then
+            err "-sta_interface_name: '$_hm_if' is not a STA interface (valid: $STA1_IF,$STA2_IF)"
+            _hm_errs=$((_hm_errs + 1))
+            continue
+        fi
+        case ",$STA_LIST," in *",$_hm_role,"*) continue ;; esac
+        STA_LIST="${STA_LIST}${STA_LIST:+,}${_hm_role}"
+    done
+
+    # Pre-flight: every requested iface must already have saved config
+    for _hm_role in $SAP_LIST; do
+        case "$_hm_role" in
+          SAP1) _hm_if="$SAP1_IF" ;;
+          SAP2) _hm_if="$SAP2_IF" ;;
+          SAP3) _hm_if="$SAP3_IF" ;;
+        esac
+        if ! hm_sap_conf_state "$_hm_if"; then
+            if [ "$_HM_SAP_STATE" = "incomplete" ]; then
+                err "$_hm_role: incomplete MLO config for $_hm_if (expected exactly 2 of /data/hostapd_${_hm_if}_{6g,5g,2g}_ml.conf) — bring it up again normally first"
+            else
+                err "$_hm_role: no saved hostapd config for $_hm_if (/data/hostapd_${_hm_if}.conf or MLO pair) — looks like a new interface; bring it up normally first"
+            fi
+            _hm_errs=$((_hm_errs + 1))
+        fi
+    done
+    for _hm_role in $STA_LIST; do
+        case "$_hm_role" in
+          STA1) _hm_if="$STA1_IF" ;;
+          STA2) _hm_if="$STA2_IF" ;;
+        esac
+        if ! hm_sta_conf_ok "$_hm_if"; then
+            err "$_hm_role: no saved network in /data/wpa_supplicant_${_hm_if}.conf — looks like a new interface; bring it up normally first"
+            _hm_errs=$((_hm_errs + 1))
+        fi
+    done
+    IFS="$_hm_old_ifs"
+
+    if [ "$_hm_errs" -gt 0 ]; then
+        err "-hm: aborting — nothing was stopped, restarted or reloaded"
+        exit 2
+    fi
+    info "-hm: restarting SAP=[${SAP_LIST:-none}] STA=[${STA_LIST:-none}] from saved configs"
+    if [ "$RELOAD_DRIVER" = "y" ]; then
+        info "-hm: -reload_driver y removes every WLAN interface — interfaces not listed above will stay down"
+    fi
+}
+
+# Print the PIDs (one per line) of hostapd processes started for <iface>: their command line carries
+# /var/run/hostapd_<iface>.pid and/or /data/hostapd_<iface>[._]*.conf. The "[._]" suffix keeps wlan1 from
+# matching wlan10; the [h] bracket keeps the grep itself out of the ps listing. Same ps -ef / ps w split as stop_sap.
+hm_hostapd_pids() {
+    if ps -ef >/dev/null 2>&1; then
+        ps -ef 2>/dev/null | grep "[h]ostapd_$1[._]" | awk '$2 ~ /^[0-9]+$/ {print $2}'
+    else
+        ps w 2>/dev/null | grep "[h]ostapd_$1[._]" | awk '$1 ~ /^[0-9]+$/ {print $1}'
+    fi
+}
+
+# SIGKILL whatever hm_hostapd_pids still finds for <iface> (pipe + read: IFS-safe, no word splitting)
+hm_kill_hostapd() {
+    hm_hostapd_pids "$1" | while read -r _hk_pid; do
+        trace "+ kill -9 $_hk_pid   # leftover hostapd for $1"
+        kill -9 "$_hk_pid" 2>/dev/null || true
+    done
+}
+
+# Restart one SAP from its saved hostapd config(s). Usage: sap_restart <SAPx> <iface>
+sap_restart() {
+    _rs_sap="$1"; _rs_if="$2"
+    if ! hm_sap_conf_state "$_rs_if"; then
+        err "$_rs_sap: no saved hostapd config for $_rs_if — cannot restart (bring it up normally first)"
+        return 1
+    fi
+    _rs_state="$_HM_SAP_STATE"; _rs_c1="$_HM_CONF1"; _rs_c2="$_HM_CONF2"
+    if [ "$_rs_state" = "mlo" ]; then
+        info "$_rs_sap: restarting $_rs_if (MLO) from saved configs: $_rs_c1 $_rs_c2"
+        set -- "$_rs_c1" "$_rs_c2"
+    else
+        info "$_rs_sap: restarting $_rs_if from saved config: $_rs_c1"
+        set -- "$_rs_c1"
+    fi
+
+    _rs_old=$(hm_hostapd_pids "$_rs_if" | tr '\n' ' ' | sed 's/ *$//')
+    if [ -n "$_rs_old" ]; then
+        info "$_rs_sap: hostapd currently running for $_rs_if: pid $_rs_old"
+    else
+        info "$_rs_sap: no hostapd process currently running for $_rs_if"
+    fi
+
+    stop_sap "$_rs_sap"
+
+    # stop_sap only signals hostapd and downs the netdev; it never confirms the process exited (an MLO
+    # teardown can take a while). Verify before relaunching so a survivor is never mistaken for the new instance.
+    _rs_w=0
+    while [ -n "$(hm_hostapd_pids "$_rs_if")" ] && [ "$_rs_w" -lt 5 ]; do
+        _rs_w=$((_rs_w + 1))
+        sleep 1
+    done
+    _rs_left=$(hm_hostapd_pids "$_rs_if" | tr '\n' ' ' | sed 's/ *$//')
+    if [ -n "$_rs_left" ]; then
+        warn "$_rs_sap: hostapd pid $_rs_left still running after stop — sending SIGKILL"
+        hm_kill_hostapd "$_rs_if"
+        sleep 1
+        if iface_exists "$_rs_if"; then iface_down "$_rs_if" || true; fi
+        _rs_left=$(hm_hostapd_pids "$_rs_if" | tr '\n' ' ' | sed 's/ *$//')
+        if [ -n "$_rs_left" ]; then
+            err "$_rs_sap: could not stop hostapd pid $_rs_left — not starting a second instance"
+            return 1
+        fi
+    fi
+    [ -n "$_rs_old" ] && info "$_rs_sap: previous hostapd (pid $_rs_old) is gone"
+    rm -f "/var/run/hostapd_${_rs_if}.pid" 2>/dev/null
+
+    info "$_rs_sap: ensuring interface $_rs_if exists"
+    ensure_ap_interface "$_rs_if" || { err "$_rs_sap: failed to ensure $_rs_if"; return 1; }
+
+    _rs_pid="/var/run/hostapd_${_rs_if}.pid"
+    if [ "$DEBUG" -eq 1 ]; then
+        echo "+ hostapd -B -P $_rs_pid -ddddKt $_rs_c1${_rs_c2:+ $_rs_c2}"
+        if ! hostapd -B -P "$_rs_pid" -ddddKt "$@"; then
+            err "$_rs_sap: hostapd failed to start"
+            return 1
+        fi
+    else
+        echo "+ hostapd -B -P $_rs_pid $_rs_c1${_rs_c2:+ $_rs_c2}"
+        if ! hostapd -B -P "$_rs_pid" "$@" >/dev/null 2>&1; then
+            err "$_rs_sap: hostapd failed to start"
+            return 1
+        fi
+    fi
+
+    # hostapd -B returns as soon as it daemonizes: read the pidfile it wrote and confirm that process is alive
+    _rs_new=""
+    _rs_try=0
+    while [ "$_rs_try" -lt 5 ]; do
+        _rs_new=$(cat "$_rs_pid" 2>/dev/null | tr -d '[:space:]')
+        case "$_rs_new" in ''|*[!0-9]*) _rs_new="";; esac
+        [ -n "$_rs_new" ] && break
+        _rs_try=$((_rs_try + 1))
+        sleep 1
+    done
+    if [ -z "$_rs_new" ]; then
+        err "$_rs_sap: hostapd left no pidfile ($_rs_pid) after start — re-run with -d to see why"
+        return 1
+    fi
+    info "$_rs_sap: hostapd pid ${_rs_old:-none} -> $_rs_new"
+
+    _rs_try=0
+    while [ "$_rs_try" -lt 15 ]; do
+        iface_exists "$_rs_if" && iface_is_up "$_rs_if" && break
+        _rs_try=$((_rs_try + 1))
+        sleep 1
+    done
+    if ! kill -0 "$_rs_new" 2>/dev/null; then
+        err "FAILURE: $_rs_sap restart failed — hostapd (pid $_rs_new) exited after start; re-run with -d to see why"
+        return 1
+    fi
+    if iface_exists "$_rs_if"; then
+        if iface_is_up "$_rs_if"; then
+            info "SUCCESS: $_rs_sap ($_rs_if) restarted"
+        else
+            info "SUCCESS: $_rs_sap ($_rs_if) restarted (iface not RUNNING yet)"
+        fi
+    else
+        err "FAILURE: $_rs_sap restart failed — $_rs_if not present"
+        return 1
+    fi
+
+    # Single-link conf with channel=0 means ACS: wait for the channel so the table is complete
+    if [ "$_rs_state" = "single" ] && grep -q '^channel=0$' "$_rs_c1" 2>/dev/null && command -v iw >/dev/null 2>&1; then
+        info "$_rs_sap: ACS in progress — waiting for channel selection (up to 15s)"
+        _rs_acs=0
+        _rs_ach=""
+        while [ "$_rs_acs" -lt 15 ]; do
+            _rs_ach=$(iw dev "$_rs_if" info 2>/dev/null | sed -n 's/.*channel \([0-9]*\) .*/\1/p' | head -n1)
+            [ -n "$_rs_ach" ] && [ "$_rs_ach" -gt 0 ] 2>/dev/null && break
+            _rs_acs=$((_rs_acs + 1))
+            sleep 1
+        done
+        if [ -n "$_rs_ach" ] && [ "$_rs_ach" -gt 0 ] 2>/dev/null; then
+            info "$_rs_sap: ACS selected channel $_rs_ach"
+        else
+            warn "$_rs_sap: ACS did not complete within 15s — table may show '-' for channel/freq/width"
+        fi
+    fi
+    return 0
+}
+
+# Restart one STA from its saved wpa_supplicant network. Usage: sta_restart <STAx> <iface> [timeout]
+sta_restart() {
+    _rt_role="$1"; _rt_if="$2"; _rt_timeout="${3:-30}"
+    _rt_conf="/data/wpa_supplicant_${_rt_if}.conf"
+    if ! hm_sta_conf_ok "$_rt_if"; then
+        err "$_rt_role: no saved network in $_rt_conf — cannot restart (bring it up normally first)"
+        return 1
+    fi
+    info "$_rt_role: restarting $_rt_if from saved config: $_rt_conf"
+
+    mkdir -p /var/run/wpa_supplicant 2>/dev/null
+    if ! iface_exists "$_rt_if"; then
+        warn "$_rt_role: $_rt_if not found; attempting to create managed VIF from wlan0"
+        ensure_managed_interface "$_rt_if" || {
+            err "$_rt_role: could not create $_rt_if (managed) — aborting this STA restart"
+            return 1
+        }
+    else
+        iface_up "$_rt_if" || true
+    fi
+
+    stop_sta "$_rt_role" "$_rt_if"
+
+    _rt_pid="/var/run/wpa_supplicant_${_rt_if}.pid"
+    echo "+ wpa_supplicant -B -P $_rt_pid -Dnl80211 -i $_rt_if -c $_rt_conf"
+    if [ "$DEBUG" -eq 1 ]; then
+        if ! wpa_supplicant -B -P "$_rt_pid" -Dnl80211 -i "$_rt_if" -c "$_rt_conf"; then
+            err "$_rt_role: failed to start wpa_supplicant for $_rt_if"
+            return 1
+        fi
+    else
+        if ! wpa_supplicant -B -P "$_rt_pid" -Dnl80211 -i "$_rt_if" -c "$_rt_conf" >/dev/null 2>&1; then
+            err "$_rt_role: failed to start wpa_supplicant for $_rt_if"
+            return 1
+        fi
+    fi
+
+    info "$_rt_role: waiting up to ${_rt_timeout}s for saved network to connect"
+    sleep 1
+    # sae_pwe / sae_groups are runtime globals that sta_connect sets with "wpa_cli set"; save_config may not
+    # persist them, and an H2E-only AP needs sae_pwe=1, so re-apply them for a saved SAE network.
+    _rt_want=$(sed -n 's/^[[:space:]]*ssid="\(.*\)"[[:space:]]*$/\1/p' "$_rt_conf" 2>/dev/null | head -n1)
+    _rt_km=$(sed -n 's/^[[:space:]]*key_mgmt=//p' "$_rt_conf" 2>/dev/null | head -n1)
+    info "$_rt_role: saved network ssid=\"${_rt_want:-?}\" key_mgmt=${_rt_km:-?}"
+    case "$_rt_km" in
+      *SAE*)
+        wpa_cli -i "$_rt_if" set sae_pwe 1 >/dev/null 2>&1 || true
+        wpa_cli -i "$_rt_if" set sae_groups "19 20 21" >/dev/null 2>&1 || true
+        ;;
+    esac
+    _rt_i=0
+    while [ "$_rt_i" -lt "$_rt_timeout" ]; do
+        _rt_status=$(wpa_cli -i "$_rt_if" status 2>/dev/null || :)
+        if echo "$_rt_status" | grep -q '^wpa_state=COMPLETED'; then
+            _rt_ssid=$(echo "$_rt_status" | sed -n 's/^ssid=//p' | head -n1)
+            _rt_ip=$(echo "$_rt_status" | awk -F= '/^ip_address=/{print $2}' | head -n1)
+            if [ -n "$_rt_ip" ]; then
+                info "✅ $_rt_role restarted: $_rt_if -> $_rt_ssid (ip=$_rt_ip)"
+            else
+                info "✅ $_rt_role restarted: $_rt_if -> $_rt_ssid"
+            fi
+            return 0
+        fi
+        _rt_i=$((_rt_i + 1))
+        sleep 1
+    done
+
+    err "$_rt_role: failed to reconnect within ${_rt_timeout}s"
+    echo "---- wpa_cli status (last) ----"
+    wpa_cli -i "$_rt_if" status || true
+    echo "---- Saved networks ([DISABLED] means wpa_supplicant will not try it) ----"
+    wpa_cli -i "$_rt_if" list_networks 2>/dev/null || true
+    echo "---- Nearby scan results (top 10) ----"
+    wpa_cli -i "$_rt_if" scan_results 2>/dev/null | head -n 12 || true
+    return 1
+}
+
 # -------- CLI parsing --------
 
 usage() {
@@ -2031,6 +2549,13 @@ Usage (examples):
 # Stop selected interfaces (no driver reload):
   sh ./wlan_sap_sta_setup.sh -stop SAP1,STA2
 
+# Health monitor: restart interfaces that were already brought up (from their saved configs).
+# No band/ssid/security/etc. needed; either list may be omitted but at least one is required.
+  sh ./wlan_sap_sta_setup.sh -reload_driver n -hm \
+     [-sap_interface_name wlan1,wlan2,wlan3] [-sta_interface_name wlan0,wlan4] [-STA1_timeout <sec>]
+  sh ./wlan_sap_sta_setup.sh -reload_driver y -hm \
+     [-sap_interface_name wlan1,wlan2,wlan3] [-sta_interface_name wlan0,wlan4]
+
 # Control bring-up order (default: all SAPs first, then all STAs):
   sh ./wlan_sap_sta_setup.sh -reload_driver y \
      -SAP_interfaces SAP1,SAP2 -SAP1_band 5g -SAP2_band 2g \
@@ -2078,17 +2603,45 @@ Notes:
       hostapd start command as today, just with the added EHT lines.
     MLO: -SAPx_band is a two-band combo, order-agnostic: 5g_2g (or 2g_5g), 5g_6g
       (or 6g_5g), 2g_6g (or 6g_2g). Writes two separate configs, one per band —
-      /data/hostapd_<band>_ml.conf — both containing ieee80211be=1 and mld_ap=1
+      /data/hostapd_<iface>_<band>_ml.conf — both containing ieee80211be=1 and mld_ap=1
       (plus beacon_prot=1 and the per-band EHT width/seg0 params), sharing the same
       SSID/security/interface. Both configs are passed to a single hostapd process:
         hostapd -B -P /var/run/hostapd_<iface>.pid [-ddddKt] <conf_band1> <conf_band2>
       Use -SAPx_channel / -SAPx_channel2 to fix the channel for the first/second band
       respectively (order matches how the bands were split from -SAPx_band); omit
-      either for ACS on that link. Only one SAP should run MLO at a time, since the
-      MLO config filenames are band-keyed (not interface-keyed).
+      either for ACS on that link. The MLO config filenames are interface-keyed, so
+      two SAPs no longer overwrite each other's files; whether the driver supports two
+      concurrent MLO SAPs has not been verified. A SAP keeps exactly one kind of saved
+      config: bringing it up as MLO removes its single-link conf and vice versa.
     6G+11be (SLO or MLO): -SAPx_channel / -SAPx_channel2 are honoured for the 6G link.
       If no channel is given, defaults to PSC channel=5 (first PSC on 6GHz). The channel
       is always passed through resolve_6g_chan() to ensure it satisfies hostapd CR-3161197.
+- Role -> interface mapping:
+    Read from the device's /etc/data/wlan_cfg.xml (interface name = "wlan" + index):
+      SAP1 <PrimaryAP> / SAP2 <GuestAPCfg> / SAP3 <GuestAP2Cfg>  -> <APIFIndex>
+      STA1 <StationModeCfg> with <WanID>0 / STA2 with <WanID>1   -> <STAIFIndex>
+    Any role the file does not define keeps its built-in default (STA1=wlan0, STA2=wlan4,
+    SAP1=wlan1, SAP2=wlan2, SAP3=wlan3); if the file is missing or unusable, or would give
+    one interface to two roles, all defaults are used.
+    The file is read on every run and the resolved map is printed at start. The wlanN names
+    shown in the examples below are the defaults.
+- Health monitor restart (-hm):
+    -hm                      restart already-brought-up interfaces from their saved configs
+    -sap_interface_name <l>  comma-separated SAP ifaces: wlan1 (SAP1), wlan2 (SAP2), wlan3 (SAP3)
+    -sta_interface_name <l>  comma-separated STA ifaces: wlan0 (STA1), wlan4 (STA2)
+    Works with -reload_driver n (just those ifaces are restarted) and -reload_driver y
+      (driver is reloaded first; ifaces NOT listed stay down afterwards).
+    Saved config required (written by a previous normal bring-up):
+      SAP: /data/hostapd_<iface>.conf, or the MLO pair /data/hostapd_<iface>_<band>_ml.conf
+      STA: /data/wpa_supplicant_<iface>.conf containing a saved network
+    If ANY listed interface has no saved config (i.e. it is a new interface) the whole
+      command fails with an error BEFORE anything is stopped or the driver is reloaded.
+    The restart restores the CONFIGURED state: a SAP that was moved with a fast
+      chan_switch comes back on the channel in its saved config, not the switched one.
+    -STAx_timeout and -bring_up_order still apply; -SAPx_* / -STAx_ssid etc. are ignored.
+    Cannot be combined with -SAP_interfaces, -STA_interfaces, -stop or -unload_driver.
+    An MLO SAP brought up by v7 (old band-keyed filenames) must be brought up once
+      more with v8 before -hm can restart it.
 - Debug mode (-d flag):
     Without -d: only [INFO]/[WARN]/[ERROR] messages are shown; daemon output
       (hostapd, wpa_supplicant, wpa_cli) is suppressed.
@@ -2104,10 +2657,16 @@ EOF
 RELOAD_DRIVER="n"
 UNLOAD_DRIVER="n"
 COUNTRY="US"
+SLEEP_RMMOD=5       # seconds to wait after rmmod before modprobe
+SLEEP_MODPROBE=5    # seconds to wait after modprobe before hostapd
+SLEEP_IFACE=2       # seconds to wait after creating a new SAP interface
 SAP_LIST=""
 STA_LIST=""
 STOP_LIST=""
 BRING_UP_ORDER=""  # empty = default (SAPs first, then STAs); user can override with comma-separated list
+HM_MODE=0          # set to 1 via -hm; restart already-configured ifaces from their saved /data configs
+HM_SAP_IFS=""      # -sap_interface_name: comma-separated SAP iface names (e.g. wlan1,wlan2,wlan3)
+HM_STA_IFS=""      # -sta_interface_name: comma-separated STA iface names (e.g. wlan0,wlan4)
 
 # Per-interface params
 SAP1_BAND=""; SAP1_SSID=""; SAP1_SEC=""; SAP1_PW=""; SAP1_CH=""; SAP1_11BE=""; SAP1_CH2=""; SAP1_BW=""; SAP1_BW2=""
@@ -2123,6 +2682,9 @@ while [ "$#" -gt 0 ]; do
     -reload_driver) RELOAD_DRIVER="$2"; shift 2;;
     -unload_driver) UNLOAD_DRIVER="$2"; shift 2;;
     -country)       COUNTRY="$2";       shift 2;;
+    -sleep_rmmod)   SLEEP_RMMOD="$2";   shift 2;;
+    -sleep_modprobe) SLEEP_MODPROBE="$2"; shift 2;;
+    -sleep_iface)   SLEEP_IFACE="$2";   shift 2;;
     -SAP_interfaces) SAP_LIST="$2"; shift 2;;
     -STA_interfaces) STA_LIST="$2"; shift 2;;
 
@@ -2170,6 +2732,9 @@ while [ "$#" -gt 0 ]; do
 
     -stop) STOP_LIST="$2"; shift 2;;
     -bring_up_order) BRING_UP_ORDER="$2"; shift 2;;
+    -hm) HM_MODE=1; shift;;
+    -sap_interface_name) HM_SAP_IFS="$2"; shift 2;;
+    -sta_interface_name) HM_STA_IFS="$2"; shift 2;;
     -d) DEBUG=1; shift;;
     -h|--help) usage; exit 0;;
     --version) echo "wlan_sap_sta_setup v${SCRIPT_VERSION}"; echo "$SCRIPT_CHANGES"; exit 0;;
@@ -2199,6 +2764,14 @@ for _v_sap in SAP1 SAP2 SAP3; do
         exit 2
     fi
 done
+
+# Resolve role -> interface names (wlan_cfg.xml, else built-in defaults). Must come before
+# anything below uses STAx_IF / SAPx_IF, including hm_validate's name -> role lookup.
+load_if_map_from_cfg
+
+# -hm: validate args, map iface names -> roles, and pre-flight the saved configs.
+# Done before chip detection / driver reload so a bad request touches nothing.
+hm_validate
 
 # -------- Step 1: Detect chip (and optionally reload) --------
 if ! detect_chip; then
@@ -2288,29 +2861,39 @@ done
 IFS=','; for item in $BRING_UP_ORDER; do
     case "$item" in
       SAP1)
-        if [ -z "$SAP1_BAND" ]; then warn "SAP1 requested but -SAP1_band missing"; FAILS=$((FAILS+1)); else
+        if [ "$HM_MODE" -eq 1 ]; then
+            sap_restart "SAP1" "$SAP1_IF" || FAILS=$((FAILS+1))
+        elif [ -z "$SAP1_BAND" ]; then warn "SAP1 requested but -SAP1_band missing"; FAILS=$((FAILS+1)); else
             sap_bring_up "SAP1" "$SAP1_IF" "$SAP1_BAND" "$SAP1_SSID" "$SAP1_SEC" "$SAP1_PW" "$SAP1_CH" "$SAP1_11BE" "$SAP1_CH2" "$SAP1_BW" "$SAP1_BW2" || FAILS=$((FAILS+1))
         fi
       ;;
       SAP2)
-        if [ -z "$SAP2_BAND" ]; then warn "SAP2 requested but -SAP2_band missing"; FAILS=$((FAILS+1)); else
+        if [ "$HM_MODE" -eq 1 ]; then
+            sap_restart "SAP2" "$SAP2_IF" || FAILS=$((FAILS+1))
+        elif [ -z "$SAP2_BAND" ]; then warn "SAP2 requested but -SAP2_band missing"; FAILS=$((FAILS+1)); else
             sap_bring_up "SAP2" "$SAP2_IF" "$SAP2_BAND" "$SAP2_SSID" "$SAP2_SEC" "$SAP2_PW" "$SAP2_CH" "$SAP2_11BE" "$SAP2_CH2" "$SAP2_BW" "$SAP2_BW2" || FAILS=$((FAILS+1))
         fi
       ;;
       SAP3)
-        if [ -z "$SAP3_BAND" ]; then warn "SAP3 requested but -SAP3_band missing"; FAILS=$((FAILS+1)); else
+        if [ "$HM_MODE" -eq 1 ]; then
+            sap_restart "SAP3" "$SAP3_IF" || FAILS=$((FAILS+1))
+        elif [ -z "$SAP3_BAND" ]; then warn "SAP3 requested but -SAP3_band missing"; FAILS=$((FAILS+1)); else
             sap_bring_up "SAP3" "$SAP3_IF" "$SAP3_BAND" "$SAP3_SSID" "$SAP3_SEC" "$SAP3_PW" "$SAP3_CH" "$SAP3_11BE" "$SAP3_CH2" "$SAP3_BW" "$SAP3_BW2" || FAILS=$((FAILS+1))
         fi
       ;;
       STA1)
-        if [ -z "$STA1_SSID" ] || [ -z "$STA1_SEC" ]; then
+        if [ "$HM_MODE" -eq 1 ]; then
+            sta_restart "STA1" "$STA1_IF" "$STA1_TIMEOUT" || FAILS=$((FAILS+1))
+        elif [ -z "$STA1_SSID" ] || [ -z "$STA1_SEC" ]; then
             warn "STA1 requires -STA1_ssid and -STA1_security"; FAILS=$((FAILS+1))
         else
             sta_connect "STA1" "$STA1_IF" "$STA1_SSID" "$STA1_PW" "$STA1_SEC" "$STA1_TIMEOUT" 0 || FAILS=$((FAILS+1))
         fi
       ;;
       STA2)
-        if [ -z "$STA2_SSID" ] || [ -z "$STA2_SEC" ]; then
+        if [ "$HM_MODE" -eq 1 ]; then
+            sta_restart "STA2" "$STA2_IF" "$STA2_TIMEOUT" || FAILS=$((FAILS+1))
+        elif [ -z "$STA2_SSID" ] || [ -z "$STA2_SEC" ]; then
             warn "STA2 requires -STA2_ssid and -STA2_security"; FAILS=$((FAILS+1))
         else
             sta_connect "STA2" "$STA2_IF" "$STA2_SSID" "$STA2_PW" "$STA2_SEC" "$STA2_TIMEOUT" 0 || FAILS=$((FAILS+1))
