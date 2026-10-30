@@ -2,8 +2,10 @@ DESCRIPTION = "cfg80211 interface configuration utility"
 LICENSE = "ISC"
 LIC_FILES_CHKSUM = "file://COPYING;md5=878618a5c4af25e9b93ef0be1a93f774"
 
+PE = "1"
 PV = "5.19"
 SRC_URI = "https://www.kernel.org/pub/software/network/iw/iw-${PV}.tar.xz \
+	   file://0002-iw-fix-mesh-parameter-const-qualifier.patch \
 	   "
 SRC_URI[md5sum] = "fd17ca2dd5f160a5d9e5fd3f8a69f416"
 SRC_URI[sha256sum] = "f167bbe947dd53bb9ebc0c1dcef5db6ad73ac1d6084f2c6f9376c5c360cc4d4e"

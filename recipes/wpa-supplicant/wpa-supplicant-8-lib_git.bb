@@ -22,7 +22,7 @@ PACKAGE_ARCH ?= "${MACHINE_ARCH}"
 
 S = "${UNPACKDIR}/wlan/qcwcn/wpa_supplicant_8_lib"
 
-PATCH_DIR = "${WORKDIR}/wlan/qcwcn/wpa_supplicant_8_lib"
+PATCH_DIR = "${UNPACKDIR}/wlan/qcwcn/wpa_supplicant_8_lib"
 
 CFLAGS:append= " -fcommon  -lcutils "
 
@@ -32,8 +32,8 @@ do_patch() {
     if [[ ${MACHINE} == "sxrneo" || ${MACHINE} == "sxrneo-ar-sg1" || ${MACHINE} == "seraph" ]]
     then
         bbwarn "============================================================"
-        bbwarn "picking ${WORKDIR}/misc"
+        bbwarn "picking ${UNPACKDIR}/misc"
         bbwarn "============================================================"
-        patch -p1 < ${WORKDIR}/misc/0001-wpa_supplicant_8_lib-Remove-deprecated-send_and_recv.patch
+        patch -p1 < ${UNPACKDIR}/misc/0001-wpa_supplicant_8_lib-Remove-deprecated-send_and_recv.patch
     fi
 }

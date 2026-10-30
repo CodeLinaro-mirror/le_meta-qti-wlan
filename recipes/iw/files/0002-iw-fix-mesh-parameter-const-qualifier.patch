@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Workspace Maintainer <workspace@example.invalid>
+Date: Fri, 23 Oct 2026 16:30:00 +0530
+Subject: [PATCH] mesh: retain writable parameter name while splitting value
+
+The command argument is split in place at '='. Keep the corresponding name
+pointer writable so strchr() can return the writable delimiter pointer without
+a discarded-qualifier diagnostic under strict toolchains.
+
+Upstream-Status: Pending [not submitted upstream]
+---
+ mesh.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/mesh.c b/mesh.c
+--- a/mesh.c
++++ b/mesh.c
+@@ -319,7 +319,7 @@ static int set_interface_meshparam(struct nl80211_state *state,
+ 
+ 	while (argc) {
+-		const char *name;
++		char *name;
+ 		char *value;
+ 		_any any;
+ 
+ 		memset(&any, 0, sizeof(_any));
+-- 
+2.43.0

@@ -21,31 +21,31 @@ CFLAGS:append:neo +="-DCONFIG_ANDROID_LOG"
 CFLAGS:append:seraph +="-DCONFIG_ANDROID_LOG"
 
 S = "${UNPACKDIR}/external/wpa_supplicant_8/hostapd/"
-PATCH_DIR = "${WORKDIR}/external/wpa_supplicant_8/"
+PATCH_DIR = "${UNPACKDIR}/external/wpa_supplicant_8/"
 
 do_configure() {
-    if [ "$(ls -A "${WORKDIR}/${MACHINE_CONFIG}")" ]
+    if [ "$(ls -A "${UNPACKDIR}/${MACHINE_CONFIG}")" ]
     then
         bbwarn "============================================================"
-        bbwarn "picking ${WORKDIR}/${MACHINE_CONFIG}"
+        bbwarn "picking ${UNPACKDIR}/${MACHINE_CONFIG}"
         bbwarn "============================================================"
-        install -m 0644 ${WORKDIR}/${MACHINE_CONFIG}/defconfig-qcacld .config
-        echo "CFLAGS +=\"-I${STAGING_INCDIR}/libnl3\"" >> .config
+        install -m 0644 ${UNPACKDIR}/${MACHINE_CONFIG}/defconfig-qcacld .config
+        echo "CFLAGS +=\"-I${STAGING_INCDIR}/libnl3 ${DEBUG_PREFIX_MAP}\"" >> .config
     else
         bbwarn "============================================================"
-        bbwarn "picking ${WORKDIR}/misc"
+        bbwarn "picking ${UNPACKDIR}/misc"
         bbwarn "============================================================"
-        install -m 0644 ${WORKDIR}/misc/defconfig-qcacld .config
-        echo "CFLAGS +=\"-I${STAGING_INCDIR}/libnl3\"" >> .config
+        install -m 0644 ${UNPACKDIR}/misc/defconfig-qcacld .config
+        echo "CFLAGS +=\"-I${STAGING_INCDIR}/libnl3 ${DEBUG_PREFIX_MAP}\"" >> .config
     fi
 }
 
 do_configure:ar-sg1() {
     bbwarn "============================================================"
-    bbwarn "picking ${WORKDIR}/${MACHINE}"
+    bbwarn "picking ${UNPACKDIR}/${MACHINE}"
     bbwarn "============================================================"
-    install -m 0644 ${WORKDIR}/${MACHINE}/defconfig-qcacld .config
-    echo "CFLAGS +=\"-I${STAGING_INCDIR}/libnl3\"" >> .config
+    install -m 0644 ${UNPACKDIR}/${MACHINE}/defconfig-qcacld .config
+    echo "CFLAGS +=\"-I${STAGING_INCDIR}/libnl3 ${DEBUG_PREFIX_MAP}\"" >> .config
 }
 
 do_configure:append:sdxlemur() {
@@ -65,17 +65,17 @@ do_configure:append:seraph() {
 do_patch() {
     cd ${PATCH_DIR}
 
-    if [ "$(ls -A "${WORKDIR}/${MACHINE_CONFIG}")" ]
+    if [ "$(ls -A "${UNPACKDIR}/${MACHINE_CONFIG}")" ]
     then
         bbwarn "============================================================"
-        bbwarn "picking ${WORKDIR}/${MACHINE_CONFIG}"
+        bbwarn "picking ${UNPACKDIR}/${MACHINE_CONFIG}"
         bbwarn "============================================================"
-        patch -p1 < ${WORKDIR}/${MACHINE_CONFIG}/hostapd_driver_cmd.patch
+        patch -p1 < ${UNPACKDIR}/${MACHINE_CONFIG}/hostapd_driver_cmd.patch
     else
         bbwarn "============================================================"
-        bbwarn "picking ${WORKDIR}/misc"
+        bbwarn "picking ${UNPACKDIR}/misc"
         bbwarn "============================================================"
-        patch -p1 < ${WORKDIR}/misc/hostapd_driver_cmd.patch
+        patch -p1 < ${UNPACKDIR}/misc/hostapd_driver_cmd.patch
     fi
 }
 
@@ -83,7 +83,7 @@ do_patch:ar-sg1() {
     cd ${PATCH_DIR}
 
     bbwarn "============================================================"
-    bbwarn "picking ${WORKDIR}/${MACHINE}"
+    bbwarn "picking ${UNPACKDIR}/${MACHINE}"
     bbwarn "============================================================"
-    patch -p1 < ${WORKDIR}/${MACHINE}/hostapd_driver_cmd.patch
+    patch -p1 < ${UNPACKDIR}/${MACHINE}/hostapd_driver_cmd.patch
 }

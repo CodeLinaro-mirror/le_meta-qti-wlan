@@ -1,3 +1,5 @@
+Upstream-Status: Inappropriate [embedded cross-build configuration]
+
 diff --git a/Makefile b/Makefile
 index 47a3bdd..d858d4e 100644
 --- a/Makefile

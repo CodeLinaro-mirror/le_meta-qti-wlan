@@ -25,7 +25,7 @@ DEPENDS:append:qcm2290-mtp = " qmi-framework "
 FILES:${PN} += "/usr/include/*"
 
 S = "${UNPACKDIR}/external/wpa_supplicant_8/wpa_supplicant"
-PATCH_DIR = "${WORKDIR}/external/wpa_supplicant_8/"
+PATCH_DIR = "${UNPACKDIR}/external/wpa_supplicant_8/"
 
 LDFLAGS:append:neo = " -Wl,--no-as-needed -L${RECIPE_SYSROOT}/usr/lib -llog"
 CFLAGS:append:neo =" -DCONFIG_ANDROID_LOG"
@@ -35,27 +35,27 @@ LDFLAGS:append:seraph = " -Wl,--no-as-needed -L${RECIPE_SYSROOT}/usr/lib -llog"
 CFLAGS:append:seraph =" -DCONFIG_ANDROID_LOG"
 
 do_configure() {
-    if [ "$(ls -A "${WORKDIR}/${MACHINE_CONFIG}")" ]
+    if [ "$(ls -A "${UNPACKDIR}/${MACHINE_CONFIG}")" ]
     then
         bbwarn "============================================================"
-        bbwarn "picking ${WORKDIR}/${MACHINE_CONFIG}"
+        bbwarn "picking ${UNPACKDIR}/${MACHINE_CONFIG}"
         bbwarn "============================================================"
-        install -m 0644 ${WORKDIR}/${MACHINE_CONFIG}/defconfig-qcacld .config
+        install -m 0644 ${UNPACKDIR}/${MACHINE_CONFIG}/defconfig-qcacld .config
         echo "CFLAGS +=\"-I${STAGING_INCDIR}/libnl3\"" >> .config
     else
         bbwarn "============================================================"
-        bbwarn "picking ${WORKDIR}/misc"
+        bbwarn "picking ${UNPACKDIR}/misc"
         bbwarn "============================================================"
-        install -m 0644 ${WORKDIR}/misc/defconfig-qcacld .config
+        install -m 0644 ${UNPACKDIR}/misc/defconfig-qcacld .config
         echo "CFLAGS +=\"-I${STAGING_INCDIR}/libnl3\"" >> .config
     fi
 }
 
 do_configure:neo() {
     bbwarn "============================================================"
-    bbwarn "picking ${WORKDIR}/${BASEMACHINE}"
+    bbwarn "picking ${UNPACKDIR}/${BASEMACHINE}"
     bbwarn "============================================================"
-    install -m 0644 ${WORKDIR}/${BASEMACHINE}/defconfig-qcacld .config
+    install -m 0644 ${UNPACKDIR}/${BASEMACHINE}/defconfig-qcacld .config
     echo "CFLAGS +=\"-I${STAGING_INCDIR}/libnl3\"" >> .config
     rm -rf ${STAGING_LIBDIR}/libwpa_supplicant_8_lib.so*
     echo "EXTRALIBS +=\"-llog\"" >> .config
@@ -64,9 +64,9 @@ do_configure:neo() {
 
 do_configure:seraph() {
     bbwarn "============================================================"
-    bbwarn "picking ${WORKDIR}/${BASEMACHINE}"
+    bbwarn "picking ${UNPACKDIR}/${BASEMACHINE}"
     bbwarn "============================================================"
-    install -m 0644 ${WORKDIR}/${BASEMACHINE}/defconfig-qcacld .config
+    install -m 0644 ${UNPACKDIR}/${BASEMACHINE}/defconfig-qcacld .config
     echo "CFLAGS +=\"-I${STAGING_INCDIR}/libnl3\"" >> .config
     rm -rf ${STAGING_LIBDIR}/libwpa_supplicant_8_lib.so*
     echo "EXTRALIBS +=\"-llog\"" >> .config
@@ -82,41 +82,41 @@ do_configure:append:sdxlemur() {
 
 do_patch() {
     cd ${PATCH_DIR}
-    if [ "$(ls -A "${WORKDIR}/${MACHINE_CONFIG}")" ]
+    if [ "$(ls -A "${UNPACKDIR}/${MACHINE_CONFIG}")" ]
     then
         bbwarn "============================================================"
-        bbwarn "picking ${WORKDIR}/${MACHINE_CONFIG}"
+        bbwarn "picking ${UNPACKDIR}/${MACHINE_CONFIG}"
         bbwarn "============================================================"
-        patch -p1 < ${WORKDIR}/${MACHINE_CONFIG}/p2p_tmp_config.patch
-        patch -p1 < ${WORKDIR}/${MACHINE_CONFIG}/driver_cmd.patch
+        patch -p1 < ${UNPACKDIR}/${MACHINE_CONFIG}/p2p_tmp_config.patch
+        patch -p1 < ${UNPACKDIR}/${MACHINE_CONFIG}/driver_cmd.patch
     else
         bbwarn "============================================================"
-        bbwarn "picking ${WORKDIR}/misc"
+        bbwarn "picking ${UNPACKDIR}/misc"
         bbwarn "============================================================"
-        patch -p1 < ${WORKDIR}/misc/p2p_tmp_config.patch
-        patch -p1 < ${WORKDIR}/misc/driver_cmd.patch
+        patch -p1 < ${UNPACKDIR}/misc/p2p_tmp_config.patch
+        patch -p1 < ${UNPACKDIR}/misc/driver_cmd.patch
     fi
 }
 
 do_patch:neo() {
     cd ${PATCH_DIR}
-    if [ "$(ls -A "${WORKDIR}/${BASEMACHINE}")" ]
+    if [ "$(ls -A "${UNPACKDIR}/${BASEMACHINE}")" ]
     then
         bbwarn "============================================================"
-        bbwarn "picking ${WORKDIR}/${BASEMACHINE}"
+        bbwarn "picking ${UNPACKDIR}/${BASEMACHINE}"
         bbwarn "============================================================"
-        patch -p1 < ${WORKDIR}/${BASEMACHINE}/driver_cmd.patch
+        patch -p1 < ${UNPACKDIR}/${BASEMACHINE}/driver_cmd.patch
     fi
 }
 
 do_patch:seraph() {
     cd ${PATCH_DIR}
-    if [ "$(ls -A "${WORKDIR}/${BASEMACHINE}")" ]
+    if [ "$(ls -A "${UNPACKDIR}/${BASEMACHINE}")" ]
     then
         bbwarn "============================================================"
-        bbwarn "picking ${WORKDIR}/${BASEMACHINE}"
+        bbwarn "picking ${UNPACKDIR}/${BASEMACHINE}"
         bbwarn "============================================================"
-        patch -p1 < ${WORKDIR}/${BASEMACHINE}/driver_cmd.patch
+        patch -p1 < ${UNPACKDIR}/${BASEMACHINE}/driver_cmd.patch
     fi
 }
 

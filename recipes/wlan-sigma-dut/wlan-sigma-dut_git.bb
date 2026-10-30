@@ -1,4 +1,4 @@
-inherit autotools-brokensep pkgconfig
+inherit pkgconfig
 
 DESCRIPTION = "WFA certification testing tool for QCA devices"
 HOMEPAGE = "https://github.com/qca/sigma-dut"
@@ -20,11 +20,6 @@ CFLAGS += "-DLINUX_EMBEDDED"
 CFLAGS += "-I ${STAGING_INCDIR}/libnl3"
 
 S = "${UNPACKDIR}/wlan/utils/sigma-dut"
-
-do_patch() {
-    cd ${S}
-    patch -p1 < ${WORKDIR}/Makefile.patch
-}
 
 do_install() {
     if [ ${BASEMACHINE} == "sdxlemur" ]; then

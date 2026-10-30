@@ -42,8 +42,6 @@ RDEPENDS:packagegroup-qti-wifi = " \
         ${WLAN_PLATFORM} \
         wlan-conf \
         wlan-sigma-dut \
-        hostap-daemon-qcacld \
         wpa-supplicant-8-lib \
-        wpa-supplicant-qcacld \
         wireless-tools \
         "
