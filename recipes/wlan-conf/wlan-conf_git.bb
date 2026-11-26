@@ -29,9 +29,10 @@ SRC_URI:append:pineapple+= "file://neo/wlan_daemon.service"
 SRC_URI:append:pineapple+= "file://neo/wlan-conf_systemd_tmpfiles.conf"
 SRC_URI:append:qcm2290-mtp+= "file://neo/wlan_daemon.service"
 SRC_URI:append:qcm2290-mtp+= "file://neo/wlan-conf_systemd_tmpfiles.conf"
+SRC_URI:append:qcm4325-mtp+= "file://neo/wlan_daemon.service"
+SRC_URI:append:qcm4325-mtp+= "file://neo/wlan-conf_systemd_tmpfiles.conf"
 
 SRC_URI:append:seraph+= "file://seraph/dhcpcd.service"
-SRC_URI:append:seraph+= "file://seraph/wlan_daemon.service"
 SRC_URI:append:seraph+= "file://seraph/wpa_supplicant.service"
 SRC_URI:append:seraph+= "file://seraph/wlan-conf_systemd_tmpfiles.conf"
 SRC_URI:append:seraph+= "file://seraph/fi.w1.wpa_supplicant1.service"
@@ -251,8 +252,6 @@ do_install:append:seraph(){
                cp ${D}/etc/init.d/wlan ${D}/etc/initscripts/wlan
                install -d ${D}/etc/systemd/system/
                install -d ${D}/etc/systemd/system/multi-user.target.wants/
-               install -m 0644 ${WORKDIR}/seraph/wlan_daemon.service -D ${D}/etc/systemd/system/wlan_daemon.service
-               ln -sf /etc/systemd/system/wlan_daemon.service ${D}/etc/systemd/system/multi-user.target.wants/wlan_daemon.service
                install -m 0644 ${WORKDIR}/seraph/dhcpcd.service -D ${D}/etc/systemd/system/dhcpcd.service
                ln -sf /etc/systemd/system/dhcpcd.service ${D}/etc/systemd/system/multi-user.target.wants/dhcpcd.service
                install -m 0644 ${WORKDIR}/seraph/wpa_supplicant.service -D ${D}/etc/systemd/system/wpa_supplicant.service
@@ -261,6 +260,25 @@ do_install:append:seraph(){
                install -m 0644 ${WORKDIR}/seraph/dbus-wpa_supplicant.conf -D ${D}/usr/share/dbus-1/system.d/dbus-wpa_supplicant.conf
                install -m 0644 ${WORKDIR}/seraph/dbus-wpa_supplicant_testing.conf -D ${D}/etc/dbus-1/system.d/dbus-wpa_supplicant_testing.conf
        fi
+}
+
+do_install:append:qcm4325-mtp(){
+        if ${@bb.utils.contains('DISTRO_FEATURES', 'systemd', 'true', 'false', d)}; then
+                #systemd-tmpfiles service for wlan-conf
+                install -d ${D}${sysconfdir}/tmpfiles.d
+                install -m 0644 ${WORKDIR}/neo/wlan-conf_systemd_tmpfiles.conf \
+                                -D ${D}${sysconfdir}/tmpfiles.d/wlan-conf_systemd_tmpfiles.conf
+                install -d ${D}/etc/initscripts
+                cp ${D}/etc/init.d/wlan ${D}/etc/initscripts/wlan
+                install -d ${D}/etc/systemd/system/
+                install -m 0644 ${WORKDIR}/neo/wlan_daemon.service -D ${D}/etc/systemd/system/wlan_daemon.service
+                install -d ${D}/etc/systemd/system/multi-user.target.wants/
+                ln -sf /etc/systemd/system/wlan_daemon.service \
+                        ${D}/etc/systemd/system/multi-user.target.wants/wlan_daemon.service
+                install -d ${D}/etc/systemd/network/
+                ln -sf /dev/null ${D}/etc/systemd/network/99-default.link
+                install -d ${D}/etc/misc/wifi/
+        fi
 }
 
 FILES:${PN} += "${userfsdatadir}/misc/wifi/*"
@@ -297,6 +315,7 @@ EXTRA_OECONF += "${@bb.utils.contains('BASEMACHINE', 'qrb5165', '--enable-target
 EXTRA_OECONF += "${@bb.utils.contains('BASEMACHINE', 'pineapple', '--enable-target-pineapple=yes', '', d)}"
 EXTRA_OECONF += "${@bb.utils.contains('BASEMACHINE', 'seraph', '--enable-target-seraph=yes', '', d)}"
 EXTRA_OECONF += "${@bb.utils.contains('BASEMACHINE', 'qcm2290-mtp', '--enable-target-qcm2290-mtp=yes', '', d)}"
+EXTRA_OECONF += "${@bb.utils.contains('BASEMACHINE', 'qcm4325-mtp', '--enable-target-qcm2290-mtp=yes', '', d)}"
 
 # Enable qsap-wlan in place of pronto-wlan for Drones
 EXTRA_OECONF:append:qsap += "--enable-snap-wlan=yes --enable-qsap-wlan=yes --enable-naples-wlan=yes"
