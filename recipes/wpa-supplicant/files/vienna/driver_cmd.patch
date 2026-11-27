@@ -1,5 +1,5 @@
 diff --git a/hostapd/Android.mk b/hostapd/Android.mk
-index df242e25eb..1f02e1f25b 100644
+index df242e25eb06..1f02e1f25b8a 100644
 --- a/hostapd/Android.mk
 +++ b/hostapd/Android.mk
 @@ -1147,6 +1147,14 @@ ifdef CONFIG_ANDROID_LOG
@@ -18,7 +18,7 @@ index df242e25eb..1f02e1f25b 100644
  OBJS_c += src/common/wpa_ctrl.c
  OBJS_c += src/utils/os_$(CONFIG_OS).c
 diff --git a/hostapd/Makefile b/hostapd/Makefile
-index 09f873721b..714786008a 100644
+index 09f873721b81..714786008a82 100644
 --- a/hostapd/Makefile
 +++ b/hostapd/Makefile
 @@ -175,6 +175,14 @@ LIBS_h += -lgcov
@@ -48,7 +48,7 @@ index 09f873721b..714786008a 100644
  CFLAGS += -DCONFIG_FST
  OBJS += ../src/fst/fst.o
 diff --git a/hostapd/android.config b/hostapd/android.config
-index 91ef1c1783..f47c17ea79 100644
+index 91ef1c1783bf..f47c17ea797c 100644
 --- a/hostapd/android.config
 +++ b/hostapd/android.config
 @@ -153,6 +153,9 @@ endif
@@ -62,7 +62,7 @@ index 91ef1c1783..f47c17ea79 100644
  #CONFIG_NO_ACCOUNTING=y
  
 diff --git a/hostapd/ctrl_iface.c b/hostapd/ctrl_iface.c
-index a2903f2dd0..24393e15b2 100644
+index a2903f2dd02c..24393e15b2e8 100644
 --- a/hostapd/ctrl_iface.c
 +++ b/hostapd/ctrl_iface.c
 @@ -3469,7 +3469,7 @@ static int hostapd_ctrl_iface_get_capability(struct hostapd_data *hapd,
@@ -89,7 +89,7 @@ index a2903f2dd0..24393e15b2 100644
  	} else if (os_strcmp(buf, "ENABLE_MLD") == 0) {
  		if (hostapd_ctrl_iface_enable_mld(hapd->iface))
 diff --git a/hostapd/hostapd_cli.c b/hostapd/hostapd_cli.c
-index e1fe2860b3..76969505c7 100644
+index e1fe2860b3de..76969505c78b 100644
 --- a/hostapd/hostapd_cli.c
 +++ b/hostapd/hostapd_cli.c
 @@ -1637,13 +1637,12 @@ static int hostapd_cli_cmd_reload_rxkhs(struct wpa_ctrl *ctrl, int argc,
@@ -122,7 +122,7 @@ index e1fe2860b3..76969505c7 100644
  };
  
 diff --git a/src/drivers/driver.h b/src/drivers/driver.h
-index 08085e95cf..ec1cfa02f7 100644
+index 08085e95cfe3..ec1cfa02f7da 100644
 --- a/src/drivers/driver.h
 +++ b/src/drivers/driver.h
 @@ -4346,7 +4346,7 @@ struct wpa_driver_ops {
@@ -144,7 +144,7 @@ index 08085e95cf..ec1cfa02f7 100644
  	/**
  	 * vendor_cmd - Execute vendor specific command
 diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
-index c6dedef94e..37873da6f3 100644
+index beb90711f261..b9f9af13b265 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
 @@ -10415,11 +10415,11 @@ static int nl80211_set_p2p_powersave(void *priv, int legacy_ps, int opp_ps,
@@ -184,10 +184,10 @@ index c6dedef94e..37873da6f3 100644
  	.set_qos_map = nl80211_set_qos_map,
  	.get_wowlan = nl80211_get_wowlan,
 diff --git a/src/drivers/driver_nl80211.h b/src/drivers/driver_nl80211.h
-index 026a6c9974..3de715b657 100644
+index 33600dd07634..321e00fffde4 100644
 --- a/src/drivers/driver_nl80211.h
 +++ b/src/drivers/driver_nl80211.h
-@@ -385,28 +385,27 @@ nl80211_attr_supported(struct wpa_driver_nl80211_data *drv, unsigned int attr)
+@@ -386,28 +386,27 @@ nl80211_attr_supported(struct wpa_driver_nl80211_data *drv, unsigned int attr)
  	return attr <= drv->global->nl80211_maxattr;
  }
  
@@ -227,7 +227,7 @@ index 026a6c9974..3de715b657 100644
  /* driver_nl80211_scan.c */
  
 diff --git a/src/drivers/driver_nl80211_event.c b/src/drivers/driver_nl80211_event.c
-index 0cb9c88461..1e6a1cd654 100644
+index 0cb9c8846198..1e6a1cd65429 100644
 --- a/src/drivers/driver_nl80211_event.c
 +++ b/src/drivers/driver_nl80211_event.c
 @@ -2806,8 +2806,8 @@ static void qca_nl80211_key_mgmt_auth(struct wpa_driver_nl80211_data *drv,
@@ -253,7 +253,7 @@ index 0cb9c88461..1e6a1cd654 100644
  	 * and the NL80211_CMD_ROAM event have been received (see calls to
  	 * qca_nl80211_key_mgmt_auth() and drv->pending_roam_data). */
 diff --git a/wpa_supplicant/Android.mk b/wpa_supplicant/Android.mk
-index b277d04d1c..d4ddc7a166 100644
+index b277d04d1c8d..d4ddc7a166ae 100644
 --- a/wpa_supplicant/Android.mk
 +++ b/wpa_supplicant/Android.mk
 @@ -1647,6 +1647,14 @@ ifdef CONFIG_ANDROID_LOG
@@ -272,7 +272,7 @@ index b277d04d1c..d4ddc7a166 100644
  # for eapol_test only
  L_CFLAGS += -DCONFIG_IPV6
 diff --git a/wpa_supplicant/Makefile b/wpa_supplicant/Makefile
-index 2bedc6fbf6..14861fd012 100644
+index 5452bea10fcc..14861fd01298 100644
 --- a/wpa_supplicant/Makefile
 +++ b/wpa_supplicant/Makefile
 @@ -1,5 +1,8 @@
@@ -327,46 +327,8 @@ index 2bedc6fbf6..14861fd012 100644
  ifdef CONFIG_FST
  CFLAGS += -DCONFIG_FST
  ifdef CONFIG_FST_TEST
-@@ -2268,7 +2282,7 @@ LIBPASNSO += ../src/crypto/crypto_wolfssl.c
- ifdef TLS_FUNCS
- LIBPASNSO += ../src/crypto/tls_wolfssl.c
- NEED_TLS_PRF_SHA256=y
--LIBPASNSO += -lwolfssl -lm
-+LIBPASNSO_DEP += -lwolfssl -lm
- endif
- endif
- 
-@@ -2276,7 +2290,7 @@ ifeq ($(CONFIG_TLS), openssl)
- LIBPASNSO += ../src/crypto/crypto_openssl.c
- ifdef TLS_FUNCS
- LIBPASNSO += ../src/crypto/tls_openssl.c
--LIBPASNSO += -lssl -lcrypto
-+LIBPASNSO_DEP += -lssl -lcrypto
- NEED_TLS_PRF_SHA256=y
- endif
- endif
-@@ -2285,8 +2299,8 @@ ifeq ($(CONFIG_TLS), gnutls)
- LIBPASNSO += ../src/crypto/crypto_$(CONFIG_CRYPTO).c
- ifdef TLS_FUNCS
- LIBPASNSO += ../src/crypto/tls_gnutls.c
--LIBPASNSO += -lgnutls -lgpg-error
--LIBPASNSO += -lgcrypt
-+LIBPASNSO_DEP += -lgnutls -lgpg-error
-+LIBPASNSO_DEP += -lgcrypt
- endif
- endif
- 
-@@ -2341,7 +2355,7 @@ LIBPASNSO += ../src/pasn/pasn_common.c
- 
- libpasn.so: $(LIBPASNSO)
- 	@$(E) "  CC  $@ ($^)"
--	$(Q)$(CC) $(LDFLAGS) -o $@ $(PASN_CFLAGS) -shared -fPIC -lcrypto $^
-+	$(Q)$(CC) $(LDFLAGS) -o $@ $(PASN_CFLAGS) -shared -fPIC $^ -lcrypto $(LIBPASNSO_DEP)
- 
- clean: common-clean
- 	$(MAKE) -C ../src clean
 diff --git a/wpa_supplicant/android.config b/wpa_supplicant/android.config
-index 189df660b3..37ec84c581 100644
+index 189df660b30e..37ec84c5812f 100644
 --- a/wpa_supplicant/android.config
 +++ b/wpa_supplicant/android.config
 @@ -392,6 +392,9 @@ CONFIG_IEEE80211R=y
@@ -380,7 +342,7 @@ index 189df660b3..37ec84c581 100644
  #CONFIG_PRIVSEP=y
  
 diff --git a/wpa_supplicant/ctrl_iface.c b/wpa_supplicant/ctrl_iface.c
-index bc013ad995..4013da5067 100644
+index bc013ad995c1..4013da5067eb 100644
 --- a/wpa_supplicant/ctrl_iface.c
 +++ b/wpa_supplicant/ctrl_iface.c
 @@ -8624,7 +8624,7 @@ static int wpa_supplicant_pktcnt_poll(struct wpa_supplicant *wpa_s, char *buf,
@@ -428,7 +390,7 @@ index bc013ad995..4013da5067 100644
  		"GET_NETWORK ",
  		"REMOVE_NETWORK ",
 diff --git a/wpa_supplicant/driver_i.h b/wpa_supplicant/driver_i.h
-index d01b52bb1f..d01e85f34c 100644
+index d01b52bb1f04..d01e85f34c57 100644
 --- a/wpa_supplicant/driver_i.h
 +++ b/wpa_supplicant/driver_i.h
 @@ -598,7 +598,7 @@ static inline int wpa_drv_tdls_oper(struct wpa_supplicant *wpa_s,
@@ -450,7 +412,7 @@ index d01b52bb1f..d01e85f34c 100644
  static inline void wpa_drv_set_rekey_info(struct wpa_supplicant *wpa_s,
  					  const u8 *kek, size_t kek_len,
 diff --git a/wpa_supplicant/wpa_cli.c b/wpa_supplicant/wpa_cli.c
-index 5a829d5155..e99fd4f1b0 100644
+index 5a829d515534..e99fd4f1b0b6 100644
 --- a/wpa_supplicant/wpa_cli.c
 +++ b/wpa_supplicant/wpa_cli.c
 @@ -3002,12 +3002,12 @@ static int wpa_cli_cmd_raw(struct wpa_ctrl *ctrl, int argc, char *argv[])

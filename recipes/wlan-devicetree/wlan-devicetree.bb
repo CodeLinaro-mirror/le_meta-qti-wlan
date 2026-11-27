@@ -14,7 +14,7 @@ FILESEXTRAPATHS:prepend := "${WORKSPACE}/wlan:"
 SRC_URI = "file://wlan-devicetree/"
 S = "${WORKDIR}/wlan-devicetree"
 
-do_configure[depends] = "virtual/kernel:do_shared_workdir"
+do_configure[depends] = "virtual/kernel:${@'do_compile_kernelmodules' if d.getVar('MACHINE_USES_KERNEL_PREBUILTS') == 'False' else 'do_shared_workdir'}"
 
 KERNEL_VERSION = "${@get_kernelversion_headers('${STAGING_KERNEL_BUILDDIR}')}"
 
