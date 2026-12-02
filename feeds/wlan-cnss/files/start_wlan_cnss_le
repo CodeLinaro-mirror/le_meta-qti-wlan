@@ -6,6 +6,21 @@
 export MODULE_BASE=/lib/modules
 set -e
 
+# wlan_prealloc kmalloc()s up to 1MB (order 8) per buffer. If memory is too
+# fragmented at boot, free the page cache, compact memory and try once more.
+load_wlan_prealloc()
+{
+	if [ ! -f $basepath/wlan_prealloc.ko ] || [ -d /sys/module/wlan_prealloc ]; then
+		return 0
+	fi
+	if ! insmod $basepath/wlan_prealloc.ko; then
+		echo "wlan cnss: wlan_prealloc load failed, retry after compaction" > /dev/kmsg
+		echo 3 > /proc/sys/vm/drop_caches || true
+		echo 1 > /proc/sys/vm/compact_memory || true
+		insmod $basepath/wlan_prealloc.ko
+	fi
+}
+
 case "$1" in
   start)
         echo -n "Starting/Loading wlan cnss modules: "
@@ -49,9 +64,7 @@ case "$1" in
 		if [ -f $basepath/cnss.ko ]; then
 			insmod $basepath/cnss.ko
 		fi
-		if [ -f $basepath/wlan_prealloc.ko ] && [ ! -d /sys/module/wlan_prealloc ]; then
-			insmod $basepath/wlan_prealloc.ko
-		fi
+		load_wlan_prealloc
 		;;
 	"ROME_SDIO")
 		if [ -f $basepath/cnss_crypto.ko ]; then
@@ -60,9 +73,7 @@ case "$1" in
 		if [ -f $basepath/cnss_sdio_bus.ko ]; then
 			insmod $basepath/cnss_sdio_bus.ko
 		fi
-		if [ -f $basepath/wlan_prealloc.ko ] && [ ! -d /sys/module/wlan_prealloc ]; then
-			insmod $basepath/wlan_prealloc.ko
-		fi
+		load_wlan_prealloc
 		;;
 	*)
 		if [ -f $basepath/cnss_plat_ipc_qmi_svc.ko ]; then
