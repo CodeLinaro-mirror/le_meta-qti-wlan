@@ -16,6 +16,8 @@ S = "${WORKDIR}/wlan-devicetree"
 
 do_configure[depends] = "virtual/kernel:${@'do_compile_kernelmodules' if d.getVar('MACHINE_USES_KERNEL_PREBUILTS') == 'False' else 'do_shared_workdir'}"
 
+CLEANBROKEN = "1"
+
 KERNEL_VERSION = "${@get_kernelversion_headers('${STAGING_KERNEL_BUILDDIR}')}"
 
 EXT_MODULES = "${@os.path.relpath("${S}", "${KERNEL_PLATFORM_PATH}")}"
