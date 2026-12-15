@@ -2,9 +2,9 @@
 # Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
 # SPDX-License-Identifier: BSD-3-Clause-Clear
 
-From 8b6d5e418620c44597897c768ef18d748b46796d Mon Sep 17 00:00:00 2001
+From 777badb88e5b36184e0ff6a55786368fc9f48fc5 Mon Sep 17 00:00:00 2001
 From: Xinyue Ling <xinyling@qti.qualcomm.com>
-Date: Wed, 25 Feb 2026 16:47:27 +0800
+Date: Mon, 12 Oct 2026 19:28:16 +0800
 Subject: [PATCH] sigma-dut: MAP support on yocto build
 
 Change-Id: I5f1d4116a0d14e194174ff9b1a68b32b523b0ecb
@@ -17,11 +17,11 @@ Signed-off-by: Xinyue Ling <xinyling@qti.qualcomm.com>
  dev.c       |   27 +-
  dpp.c       |   22 +-
  map.c       | 8332 +++++++++++++++++++++++++++++++++++++++++++++++++++
- sigma_dut.c |   13 +-
+ sigma_dut.c |   14 +-
  sigma_dut.h |   87 +-
  sta.c       |   43 +-
- utils.c     |  128 +-
- 11 files changed, 8729 insertions(+), 78 deletions(-)
+ utils.c     |  130 +-
+ 11 files changed, 8730 insertions(+), 80 deletions(-)
  create mode 100644 map.c
 
 diff --git a/Android.mk b/Android.mk
@@ -37,7 +37,7 @@ index ccc70c7f..904f0e24 100644
  OBJS += atheros.c
  OBJS += ftm.c
 diff --git a/Makefile b/Makefile
-index b44d03b3..cf354014 100644
+index 19b7fc07..7ba61547 100644
 --- a/Makefile
 +++ b/Makefile
 @@ -50,6 +50,7 @@ OBJS += traffic.o
@@ -49,10 +49,10 @@ index b44d03b3..cf354014 100644
  OBJS += atheros.o
  OBJS += ftm.o
 diff --git a/ap.c b/ap.c
-index 2b663015..3a3c67e8 100644
+index 398f7668..b6f0b406 100644
 --- a/ap.c
 +++ b/ap.c
-@@ -618,7 +618,7 @@ static enum ap_mode get_mode(const char *str)
+@@ -620,7 +620,7 @@ static enum ap_mode get_mode(const char *str)
  }
  
  
@@ -61,7 +61,7 @@ index 2b663015..3a3c67e8 100644
  {
  	char command[1000];
  	const char *bin;
-@@ -637,10 +637,10 @@ static int run_hostapd_cli(struct sigma_dut *dut, char *buf)
+@@ -639,10 +639,10 @@ static int run_hostapd_cli(struct sigma_dut *dut, char *buf)
  		sigma_hapd_file = "/var/run/hostapd-wifi0";
  
  		if (sigma_radio_ifname[0] &&
@@ -74,7 +74,7 @@ index 2b663015..3a3c67e8 100644
  			sigma_hapd_file = "/var/run/hostapd-wifi2";
  	}
  
-@@ -1607,6 +1607,9 @@ static enum sigma_cmd_result cmd_ap_set_wireless(struct sigma_dut *dut,
+@@ -1770,6 +1770,9 @@ static enum sigma_cmd_result cmd_ap_set_wireless(struct sigma_dut *dut,
  			case OPENWRT_DRIVER_ATHEROS:
  				ath_config_dyn_bw_sig(dut, ifname, val);
  				break;
@@ -84,7 +84,7 @@ index 2b663015..3a3c67e8 100644
  			default:
  				send_resp(dut, conn, SIGMA_ERROR,
  					  "errorCode,Unsupported DYN_BW_SGNL with OpenWrt driver");
-@@ -2741,6 +2744,11 @@ static enum sigma_cmd_result cmd_ap_send_addba_req(struct sigma_dut *dut,
+@@ -2900,6 +2903,11 @@ static enum sigma_cmd_result cmd_ap_send_addba_req(struct sigma_dut *dut,
  		switch (get_openwrt_driver_type()) {
  		case OPENWRT_DRIVER_ATHEROS:
  			return ath_ap_send_addba_req(dut, conn, cmd);
@@ -96,7 +96,7 @@ index 2b663015..3a3c67e8 100644
  		default:
  			send_resp(dut, conn, SIGMA_ERROR,
  				  "errorCode,ap_send_addba_req not supported with this driver");
-@@ -3384,19 +3392,19 @@ static void owrt_ap_set_qcawifi(struct sigma_dut *dut, const char *key,
+@@ -3545,19 +3553,19 @@ static void owrt_ap_set_qcawifi(struct sigma_dut *dut, const char *key,
  }
  
  
@@ -119,7 +119,7 @@ index 2b663015..3a3c67e8 100644
  		 id, key, val);
  	run_system(dut, buf);
  }
-@@ -3409,18 +3417,18 @@ static void owrt_ap_set_list_radio(struct sigma_dut *dut, int id,
+@@ -3570,18 +3578,18 @@ static void owrt_ap_set_list_radio(struct sigma_dut *dut, int id,
  
  	if (val == NULL) {
  		snprintf(buf, sizeof(buf),
@@ -141,7 +141,7 @@ index 2b663015..3a3c67e8 100644
  			    const char *val)
  {
  	char buf[256];
-@@ -3470,7 +3478,7 @@ static void owrt_ap_set_list_vap(struct sigma_dut *dut, int id,
+@@ -3631,7 +3639,7 @@ static void owrt_ap_set_list_vap(struct sigma_dut *dut, int id,
  }
  
  
@@ -150,7 +150,7 @@ index 2b663015..3a3c67e8 100644
  			    const char *val)
  {
  	char buf[256];
-@@ -3685,7 +3693,8 @@ static int owrt_ap_config_radio(struct sigma_dut *dut)
+@@ -3846,7 +3854,8 @@ static int owrt_ap_config_radio(struct sigma_dut *dut)
  	}
  
  	if (dut->ap_channel == 140 || dut->ap_channel == 144) {
@@ -160,7 +160,7 @@ index 2b663015..3a3c67e8 100644
  			owrt_ap_set_radio(dut, radio_id[0], "set_ch_144", "3");
  	}
  
-@@ -4144,10 +4153,10 @@ const char * get_hostapd_ifname(struct sigma_dut *dut)
+@@ -4305,10 +4314,10 @@ const char * get_hostapd_ifname(struct sigma_dut *dut)
  
  	if (drv == DRIVER_OPENWRT) {
  		if (sigma_radio_ifname[0] &&
@@ -173,7 +173,7 @@ index 2b663015..3a3c67e8 100644
  			return "ath1";
  		return "ath0";
  	}
-@@ -4197,10 +4206,10 @@ static int owrt_ap_config_vap(struct sigma_dut *dut)
+@@ -4358,10 +4367,10 @@ static int owrt_ap_config_vap(struct sigma_dut *dut)
  	char ifname2[50];
  
  	if (sigma_radio_ifname[0] &&
@@ -186,7 +186,7 @@ index 2b663015..3a3c67e8 100644
  		ifname = "ath1";
  	else
  		ifname = "ath0";
-@@ -5224,7 +5233,8 @@ static int owrt_ap_post_config_commit(struct sigma_dut *dut,
+@@ -5385,7 +5394,8 @@ static int owrt_ap_post_config_commit(struct sigma_dut *dut,
  		}
  	}
  
@@ -196,7 +196,7 @@ index 2b663015..3a3c67e8 100644
  		ath_ap_set_params(dut);
  
  	/* Send response */
-@@ -5289,18 +5299,18 @@ static void cmd_owrt_ap_hs2_reset(struct sigma_dut *dut)
+@@ -5450,18 +5460,18 @@ static void cmd_owrt_ap_hs2_reset(struct sigma_dut *dut)
  	int vap_id = 0;
  
  	if (sigma_radio_ifname[0] &&
@@ -220,7 +220,7 @@ index 2b663015..3a3c67e8 100644
  		vap_id = 0;
  	}
  
-@@ -5322,23 +5332,23 @@ static void cmd_owrt_ap_hs2_reset(struct sigma_dut *dut)
+@@ -5483,23 +5493,23 @@ static void cmd_owrt_ap_hs2_reset(struct sigma_dut *dut)
  		} else {
  			/* Select & enable/disable radios */
  			if (sigma_radio_ifname[0] &&
@@ -249,7 +249,7 @@ index 2b663015..3a3c67e8 100644
  			}
  
  			run_system(dut, "uci commit");
-@@ -6484,7 +6494,7 @@ static void cmd_ath_ap_radio_config(struct sigma_dut *dut)
+@@ -6651,7 +6661,7 @@ static void cmd_ath_ap_radio_config(struct sigma_dut *dut)
  	run_system(dut, "cfg -a AP_STARTMODE=standard");
  
  	if (sigma_radio_ifname[0] &&
@@ -258,7 +258,7 @@ index 2b663015..3a3c67e8 100644
  		run_system(dut, "cfg -a AP_RADIO_ID=1");
  		switch (dut->ap_mode) {
  		case AP_11g:
-@@ -6640,7 +6650,7 @@ void ath_disable_txbf(struct sigma_dut *dut, const char *intf)
+@@ -6807,7 +6817,7 @@ void ath_disable_txbf(struct sigma_dut *dut, const char *intf)
  }
  
  
@@ -267,7 +267,7 @@ index 2b663015..3a3c67e8 100644
  				   const char *val)
  {
  	if (strcasecmp(val, "enable") == 0) {
-@@ -6745,8 +6755,8 @@ static void mubrp_commands(struct sigma_dut *dut, const char *ifname)
+@@ -6912,8 +6922,8 @@ static void mubrp_commands(struct sigma_dut *dut, const char *ifname)
  
  static void ath_ap_set_params(struct sigma_dut *dut)
  {
@@ -278,7 +278,7 @@ index 2b663015..3a3c67e8 100644
  	const char *ifname = get_main_ifname(dut);
  	char *ifname_dual = NULL;
  	int i;
-@@ -6760,7 +6770,7 @@ static void ath_ap_set_params(struct sigma_dut *dut)
+@@ -6927,7 +6937,7 @@ static void ath_ap_set_params(struct sigma_dut *dut)
  		basedev = sigma_radio_ifname[0];
  		basedev_radio = sigma_radio_ifname[1];
  		if (sigma_radio_ifname[0] &&
@@ -287,7 +287,7 @@ index 2b663015..3a3c67e8 100644
  			ifname = "ath0";
  			ifname_dual = "ath1";
  		} else {
-@@ -10599,7 +10609,7 @@ static void cmd_ath_ap_hs2_reset(struct sigma_dut *dut)
+@@ -10834,7 +10844,7 @@ static void cmd_ath_ap_hs2_reset(struct sigma_dut *dut)
  			bssid[0], bssid[1], bssid[2], bssid[3],
  			bssid[4], bssid[5]);
  	} else {
@@ -296,7 +296,7 @@ index 2b663015..3a3c67e8 100644
  			snprintf(buf, sizeof(buf), "cfg -a AP_HOTSPOT_HESSID="
  				"%02x:%02x:%02x:%02x:%02x:%02x",
  				bssid[0], bssid[1], bssid[2], bssid[3],
-@@ -10613,7 +10623,7 @@ static void cmd_ath_ap_hs2_reset(struct sigma_dut *dut)
+@@ -10848,7 +10858,7 @@ static void cmd_ath_ap_hs2_reset(struct sigma_dut *dut)
  			/* load the driver and try again */
  			run_system(dut, "/etc/rc.d/rc.wlan up");
  
@@ -305,7 +305,7 @@ index 2b663015..3a3c67e8 100644
  				snprintf(buf, sizeof(buf),
  					 "cfg -a AP_HOTSPOT_HESSID="
  					 "%02x:%02x:%02x:%02x:%02x:%02x",
-@@ -11183,7 +11193,8 @@ static enum sigma_cmd_result cmd_ap_reset_default(struct sigma_dut *dut,
+@@ -11426,7 +11436,8 @@ static enum sigma_cmd_result cmd_ap_reset_default(struct sigma_dut *dut,
  		else
  			dut->ap_tx_stbc = VALUE_ENABLED;
  		dut->ap_dyn_bw_sig = VALUE_ENABLED;
@@ -315,7 +315,7 @@ index 2b663015..3a3c67e8 100644
  			dut->ap_dfs_mode = AP_DFS_MODE_ENABLED;
  		if (get_driver_type(dut) == DRIVER_ATHEROS)
  			ath_reset_vht_defaults(dut);
-@@ -11338,7 +11349,8 @@ static enum sigma_cmd_result cmd_ap_reset_default(struct sigma_dut *dut,
+@@ -11581,7 +11592,8 @@ static enum sigma_cmd_result cmd_ap_reset_default(struct sigma_dut *dut,
  #endif /* NL80211_SUPPORT */
  			}
  		}
@@ -325,7 +325,7 @@ index 2b663015..3a3c67e8 100644
  			dut->ap_dfs_mode = AP_DFS_MODE_ENABLED;
  	}
  
-@@ -11466,7 +11478,8 @@ static enum sigma_cmd_result cmd_ap_reset_default(struct sigma_dut *dut,
+@@ -11707,7 +11719,8 @@ static enum sigma_cmd_result cmd_ap_reset_default(struct sigma_dut *dut,
  
  	dut->hostapd_running = 0;
  
@@ -335,7 +335,7 @@ index 2b663015..3a3c67e8 100644
  		return 1;
  
  	if (dut->use_hostapd_pid_file) {
-@@ -14229,7 +14242,7 @@ static enum sigma_cmd_result ath_ap_set_rfeature(struct sigma_dut *dut,
+@@ -14543,7 +14556,7 @@ static enum sigma_cmd_result ath_ap_set_rfeature(struct sigma_dut *dut,
  	const char *val;
  	const char *ifname;
  	enum sigma_cmd_result res;
@@ -344,7 +344,7 @@ index 2b663015..3a3c67e8 100644
  	int trigtype;
  	int he_ackpolicymac = 0;
  	char *num_ss = NULL;
-@@ -15194,6 +15207,69 @@ static int wcn_ap_set_he_gi(struct sigma_dut *dut, const char *intf, u8 gi_val)
+@@ -15507,6 +15520,69 @@ static int wcn_ap_set_he_gi(struct sigma_dut *dut, const char *intf, u8 gi_val)
  }
  
  
@@ -414,7 +414,7 @@ index 2b663015..3a3c67e8 100644
  static enum sigma_cmd_result wcn_ap_set_rfeature(struct sigma_dut *dut,
  						 struct sigma_conn *conn,
  						 struct sigma_cmd *cmd)
-@@ -15830,6 +15906,8 @@ static enum sigma_cmd_result cmd_ap_set_rfeature(struct sigma_dut *dut,
+@@ -16168,6 +16244,8 @@ static enum sigma_cmd_result cmd_ap_set_rfeature(struct sigma_dut *dut,
  		switch (get_openwrt_driver_type()) {
  		case OPENWRT_DRIVER_ATHEROS:
  			return ath_ap_set_rfeature(dut, conn, cmd);
@@ -434,10 +434,10 @@ index ae81934d..5919cc4d 100644
 +	map_register_cmds();
  }
 diff --git a/dev.c b/dev.c
-index 7b1fedf7..2bf8a7e7 100644
+index 0a7c7deb..708a7c45 100644
 --- a/dev.c
 +++ b/dev.c
-@@ -73,6 +73,27 @@ static enum sigma_cmd_result cmd_dev_set_parameter(struct sigma_dut *dut,
+@@ -74,6 +74,27 @@ static enum sigma_cmd_result cmd_dev_set_parameter(struct sigma_dut *dut,
  }
  
  
@@ -465,7 +465,7 @@ index 7b1fedf7..2bf8a7e7 100644
  static enum sigma_cmd_result sta_server_cert_trust(struct sigma_dut *dut,
  						   struct sigma_conn *conn,
  						   const char *val)
-@@ -343,7 +364,10 @@ static enum sigma_cmd_result cmd_dev_exec_action(struct sigma_dut *dut,
+@@ -344,7 +365,10 @@ static enum sigma_cmd_result cmd_dev_exec_action(struct sigma_dut *dut,
  	}
  #endif /* MIRACAST */
  
@@ -477,7 +477,7 @@ index 7b1fedf7..2bf8a7e7 100644
  		return dpp_dev_exec_action(dut, conn, cmd);
  
  	val = get_param(cmd, "ServerCertTrust");
-@@ -998,6 +1022,7 @@ void dev_register_cmds(void)
+@@ -999,6 +1023,7 @@ void dev_register_cmds(void)
  	sigma_dut_reg_cmd("dev_send_frame", req_prog, cmd_dev_send_frame);
  	sigma_dut_reg_cmd("dev_set_parameter", req_intf_prog,
  			  cmd_dev_set_parameter);
@@ -486,10 +486,10 @@ index 7b1fedf7..2bf8a7e7 100644
  			  cmd_dev_exec_action);
  	sigma_dut_reg_cmd("dev_configure_ie", req_intf, cmd_dev_configure_ie);
 diff --git a/dpp.c b/dpp.c
-index 6ba88b04..8b7bfccc 100644
+index 32215037..29c38a7e 100644
 --- a/dpp.c
 +++ b/dpp.c
-@@ -646,11 +646,23 @@ dpp_get_local_bootstrap(struct sigma_dut *dut, struct sigma_conn *conn,
+@@ -647,11 +647,23 @@ dpp_get_local_bootstrap(struct sigma_dut *dut, struct sigma_conn *conn,
  		type = "qrcode";
  	} else if (strcasecmp(bs, "NFC") == 0) {
  		type ="nfc-uri";
@@ -514,7 +514,7 @@ index 6ba88b04..8b7bfccc 100644
  
  	val = get_param(cmd, "DPPURICurves");
  	if (val) {
-@@ -986,6 +998,14 @@ static enum sigma_cmd_result dpp_set_peer_bootstrap(struct sigma_dut *dut,
+@@ -987,6 +999,14 @@ static enum sigma_cmd_result dpp_set_peer_bootstrap(struct sigma_dut *dut,
  	free(dut->dpp_peer_uri);
  	dut->dpp_peer_uri = strdup(uri);
  
@@ -8868,24 +8868,25 @@ index 00000000..15bd2292
 +	sigma_dut_reg_cmd("dev_reconfig_1905", NULL, cmd_dev_1905_reconfig);
 +}
 diff --git a/sigma_dut.c b/sigma_dut.c
-index baf7a3b0..f6fb441c 100644
+index 11110abd..674e4350 100644
 --- a/sigma_dut.c
 +++ b/sigma_dut.c
-@@ -43,6 +43,13 @@ int sigma_wmm_ac = 0;
+@@ -44,7 +44,13 @@ int sigma_wmm_ac = 0;
   */
  int sigma_periodic_data = 0;
  
+-#if defined(ANDROID) || defined(LINUX_EMBEDDED)
 +/* For map.c
 + */
 +int num_radio = 0;
 +int num_mac_addr = 0;
 +char *sigma_wifi_macaddr[MAX_RADIO] = {};
 +
-+
- #ifdef ANDROID
++#ifdef ANDROID
  #include <android/log.h>
  
-@@ -884,6 +891,9 @@ static void set_defaults(struct sigma_dut *dut)
+ #ifdef ANDROID_WIFI_HAL
+@@ -885,6 +891,9 @@ static void set_defaults(struct sigma_dut *dut)
  	/* by default, enable writing of traffic stream stats */
  	dut->write_stats = 1;
  	dut->priv_cmd = "iwpriv";
@@ -8895,7 +8896,7 @@ index baf7a3b0..f6fb441c 100644
  	dut->sigma_tmpdir = SIGMA_TMPDIR;
  	dut->ap_ocvc = -1;
  	dut->user_config_ap_ocvc = -1;
-@@ -1359,7 +1369,8 @@ int main(int argc, char *argv[])
+@@ -1365,7 +1374,8 @@ int main(int argc, char *argv[])
  				"Interface should be provided for QNX/LINUX-WCN driver - check option M and S");
  	}
  
@@ -8906,10 +8907,10 @@ index baf7a3b0..f6fb441c 100644
  
  	sigma_dut_get_device_driver_name(get_main_ifname(&sigma_dut),
 diff --git a/sigma_dut.h b/sigma_dut.h
-index 8a86cb16..f08af52e 100644
+index ca876c6d..ce47c73f 100644
 --- a/sigma_dut.h
 +++ b/sigma_dut.h
-@@ -29,6 +29,7 @@
+@@ -30,6 +30,7 @@
  #include <sys/types.h>
  #include <sys/socket.h>
  #include <net/if.h>
@@ -8917,7 +8918,7 @@ index 8a86cb16..f08af52e 100644
  #ifdef __QNXNTO__
  #include <sys/select.h>
  #include <net/if_ether.h>
-@@ -103,17 +104,27 @@
+@@ -104,17 +105,27 @@
  struct sigma_dut;
  
  #define MAX_PARAMS 100
@@ -8943,10 +8944,10 @@ index 8a86cb16..f08af52e 100644
 +#define RADIO1_NAME "wifi1"
 +#define RADIO2_NAME "wifi2"
 +
+ #define SYSTEM_CMD_QLEN_MAX 64
+ 
  typedef unsigned int u32;
- typedef uint16_t u16;
- typedef unsigned char u8;
-@@ -970,6 +981,7 @@ struct sigma_dut {
+@@ -998,6 +1009,7 @@ struct sigma_dut {
  	u8 ap_transition_disable;
  	int ap_80plus80;
  	int ap_oper_chn;
@@ -8954,7 +8955,7 @@ index 8a86cb16..f08af52e 100644
  
  	struct mbo_pref_ap mbo_pref_aps[MBO_MAX_PREF_BSSIDS];
  	struct mbo_pref_ap mbo_self_ap_tuple;
-@@ -1070,6 +1082,47 @@ struct sigma_dut {
+@@ -1100,6 +1112,47 @@ struct sigma_dut {
  	int ap_channel_1;
  	char ap_countrycode[3];
  
@@ -9002,7 +9003,7 @@ index 8a86cb16..f08af52e 100644
  	int ap_wpsnfc;
  
  	enum ap_wme {
-@@ -1123,6 +1176,13 @@ struct sigma_dut {
+@@ -1153,6 +1206,13 @@ struct sigma_dut {
  		PROGRAM_MBO,
  		PROGRAM_IOTLP,
  		PROGRAM_DPP,
@@ -9016,7 +9017,7 @@ index 8a86cb16..f08af52e 100644
  		PROGRAM_OCE,
  		PROGRAM_WPA3,
  		PROGRAM_HE,
-@@ -1372,6 +1432,8 @@ int cmd_sta_set_parameter(struct sigma_dut *dut, struct sigma_conn *conn,
+@@ -1407,6 +1467,8 @@ int cmd_sta_set_parameter(struct sigma_dut *dut, struct sigma_conn *conn,
  enum sigma_cmd_result cmd_ap_send_frame(struct sigma_dut *dut,
  					struct sigma_conn *conn,
  					struct sigma_cmd *cmd);
@@ -9025,7 +9026,7 @@ index 8a86cb16..f08af52e 100644
  enum sigma_cmd_result cmd_wlantest_send_frame(struct sigma_dut *dut,
  					      struct sigma_conn *conn,
  					      struct sigma_cmd *cmd);
-@@ -1396,7 +1458,8 @@ enum driver_type {
+@@ -1431,7 +1493,8 @@ enum driver_type {
  
  enum openwrt_driver_type {
  	OPENWRT_DRIVER_NOT_SET,
@@ -9035,7 +9036,7 @@ index 8a86cb16..f08af52e 100644
  };
  
  #define DRIVER_NAME_60G "wil6210"
-@@ -1431,7 +1494,15 @@ void sniffer_close(struct sigma_dut *dut);
+@@ -1466,7 +1529,15 @@ void sniffer_close(struct sigma_dut *dut);
  /* sigma_dut.c */
  int wifi_hal_initialize(struct sigma_dut *dut);
  
@@ -9051,7 +9052,7 @@ index 8a86cb16..f08af52e 100644
  void ap_register_cmds(void);
  void ath_disable_txbf(struct sigma_dut *dut, const char *intf);
  void ath_config_dyn_bw_sig(struct sigma_dut *dut, const char *ifname,
-@@ -1441,8 +1512,17 @@ int get_hwaddr(const char *ifname, unsigned char *hwaddr);
+@@ -1476,8 +1547,17 @@ int get_hwaddr(const char *ifname, unsigned char *hwaddr);
  enum sigma_cmd_result cmd_ap_config_commit(struct sigma_dut *dut,
  					   struct sigma_conn *conn,
  					   struct sigma_cmd *cmd);
@@ -9069,7 +9070,7 @@ index 8a86cb16..f08af52e 100644
  const char * get_hostapd_ifname(struct sigma_dut *dut);
  void get_wiphy_capabilities(struct sigma_dut *dut);
  void kill_hostapd_process_pid(struct sigma_dut *dut);
-@@ -1547,6 +1627,9 @@ int random_get_bytes(char *buf, size_t len);
+@@ -1592,6 +1672,9 @@ int random_get_bytes(char *buf, size_t len);
  int random_mac_addr(u8 *addr);
  int get_enable_disable(const char *val);
  int wcn_driver_cmd(const char *ifname, char *buf);
@@ -9080,10 +9081,10 @@ index 8a86cb16..f08af52e 100644
  /* uapsd_stream.c */
  void receive_uapsd(struct sigma_stream *s);
 diff --git a/sta.c b/sta.c
-index 7667ddec..f82e52af 100644
+index 8a52c386..e21f5592 100644
 --- a/sta.c
 +++ b/sta.c
-@@ -8097,12 +8097,12 @@ cmd_sta_preset_testparameters(struct sigma_dut *dut, struct sigma_conn *conn,
+@@ -8390,12 +8390,12 @@ cmd_sta_preset_testparameters(struct sigma_dut *dut, struct sigma_conn *conn,
  static const char * ath_get_radio_name(const char *radio_name)
  {
  	if (radio_name == NULL)
@@ -9102,7 +9103,7 @@ index 7667ddec..f82e52af 100644
  }
  
  
-@@ -21452,7 +21452,7 @@ static enum sigma_cmd_result cmd_start_wps_registration(struct sigma_dut *dut,
+@@ -22154,7 +22154,7 @@ static enum sigma_cmd_result cmd_start_wps_registration(struct sigma_dut *dut,
  	const char *intf = get_param(cmd, "Interface");
  	const char *network_mode = get_param(cmd, "network_mode");
  	const char *config_method = get_param(cmd, "WPSConfigMethod");
@@ -9111,7 +9112,7 @@ index 7667ddec..f82e52af 100644
  	int res;
  	char buf[256];
  	const char *events[] = {
-@@ -21463,6 +21463,35 @@ static enum sigma_cmd_result cmd_start_wps_registration(struct sigma_dut *dut,
+@@ -22165,6 +22165,35 @@ static enum sigma_cmd_result cmd_start_wps_registration(struct sigma_dut *dut,
  		NULL
  	};
  	int id = 0;
@@ -9148,10 +9149,10 @@ index 7667ddec..f82e52af 100644
  	/* 60G WPS tests do not pass Interface parameter */
  	if (!intf)
 diff --git a/utils.c b/utils.c
-index 01a91a2b..55e19a42 100644
+index dcb3411e..a32b2799 100644
 --- a/utils.c
 +++ b/utils.c
-@@ -121,6 +121,9 @@ enum openwrt_driver_type get_openwrt_driver_type(void)
+@@ -123,6 +123,9 @@ enum openwrt_driver_type get_openwrt_driver_type(void)
  		if (stat("/sys/module/umac", &s) == 0 ||
  		    stat("/sys/module/atd", &s) == 0)
  			openwrt_chip_type = OPENWRT_DRIVER_ATHEROS;
@@ -9161,7 +9162,7 @@ index 01a91a2b..55e19a42 100644
  	}
  
  	return openwrt_chip_type;
-@@ -185,6 +188,20 @@ enum sigma_program sigma_program_to_enum(const char *prog)
+@@ -187,6 +190,20 @@ enum sigma_program sigma_program_to_enum(const char *prog)
  		return PROGRAM_IOTLP;
  	if (strcasecmp(prog, "DPP") == 0)
  		return PROGRAM_DPP;
@@ -9182,7 +9183,7 @@ index 01a91a2b..55e19a42 100644
  	if (strcasecmp(prog, "OCE") == 0)
  		return PROGRAM_OCE;
  	if (strcasecmp(prog, "WPA3") == 0)
-@@ -248,6 +265,40 @@ int hex_byte(const char *str)
+@@ -250,6 +267,40 @@ int hex_byte(const char *str)
  }
  
  
@@ -9223,15 +9224,14 @@ index 01a91a2b..55e19a42 100644
  int parse_hexstr(const char *hex, unsigned char *buf, size_t buflen)
  {
  	size_t i;
-@@ -268,41 +319,60 @@ int parse_hexstr(const char *hex, unsigned char *buf, size_t buflen)
+@@ -270,41 +321,60 @@ int parse_hexstr(const char *hex, unsigned char *buf, size_t buflen)
  	return i;
  }
  
 -
  int parse_mac_address(struct sigma_dut *dut, const char *arg,
 -		      unsigned char *addr)
-+                      unsigned char *addr)
- {
+-{
 -	int i;
 -	const char *pos = arg;
 -
@@ -9254,6 +9254,8 @@ index 01a91a2b..55e19a42 100644
 -	}
 -
 -	return 0;
++                      unsigned char *addr)
++{
 +        int i;
 +        const char *pos = arg;
 +        bool without_colon; // change
